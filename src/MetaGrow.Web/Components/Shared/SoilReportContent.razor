@@ -7,11 +7,16 @@
 
 @* Tables use explicit block/row groups so both screen and print retain readable portrait columns. *@
 @* Page titles use explicit title case so screen, shared and printed reports all present the same headings. *@
-<article class="soil-report survey-print-report">
+<article class="soil-report survey-print-report @(PrintLayout ? "compact-print" : null)">
     @* A dedicated cover gives clients a clear introduction; variable actions and warnings flow on the next page. *@
+    @if (Show(SoilReportSection.Cover))
+    {
     <section class="soil-sheet cover-sheet" aria-label="Report cover">
         <SoilReportCover Document="Document" Brand="Brand" />
     </section>
+    }
+    @if (Show(SoilReportSection.Summary))
+    {
     <section class="soil-sheet">
         <SoilReportSheetHeader Document="Document" Brand="Brand" Title="Report Summary" />
         <div class="report-facts"><div><small>Prepared by</small><strong>@Document.Agronomist</strong><span>@Document.AgronomistEmail</span><span>@Document.AgronomistPhone</span></div>@if (Document.Options.IncludeSoil) { <div><small>Calculation template</small><strong>@Document.TemplateName</strong><span>@string.Join(", ", Included.Select(block => block.Crop).Distinct())</span></div> }
@@ -41,7 +46,8 @@
         @if (Document.Options.IncludeSoil) { <p class="muted">Recommendations are expressed in kg/ha. Historical averages are unweighted across all available blocks for each survey in the preceding three years.</p> }
         @if (Document.ShowsTissue) { <p class="muted">Tissue readings are compared with the selected tissue targets. Only tissue samples linked to the survey’s soil blocks are included.</p> }
     </section>
-    @if (Document.Options.ShowStatusOverview)
+    }
+    @if (Show(SoilReportSection.StatusOverview, Document.Options.ShowStatusOverview))
     {
         var overviewPages = SoilStatusOverviewLayout.Pages(Document);
         @if (overviewPages.Count == 0)
@@ -60,17 +66,22 @@
             </section>
         }
     }
-    @if (Document.Options.ShowBlockDetails)
+    @if (Show(SoilReportSection.BlockResults, Document.Options.ShowBlockDetails))
     {
-        @foreach (var page in SoilReportTableLayout.Pages(Document))
+        @foreach (var page in SoilReportTableLayout.Pages(Document, PrintLayout))
         {
             var blocks = page.Blocks;
             <section class="soil-sheet">
-                <SoilReportSheetHeader Document="Document" Brand="Brand" Title="Block Results" />
+                <SoilReportSheetHeader Document="Document" Brand="Brand" Title="Block Results" ShowSurveyReference="@(!PrintLayout)" />
                 @StatusKey
                 <p class="muted">The circle highlights the target. Blank cells have no result or configured range. Where the range varies, T and min–max appear beside each block’s result.</p>
+                @* Common crop names are printed once instead of beneath every vertical block heading. *@
+                @{ var commonCrop = blocks.Select(block => block.Crop).Distinct().Count() == 1 ? blocks[0].Crop : null; }
+                @if (PrintLayout && commonCrop is not null) { <p class="compact-crop">Crop: @commonCrop</p> }
                 <div class="results-scroll" role="region" aria-label="Block results data" tabindex="0">
-                    <table class="results"><thead><tr><th>Measure / unit</th><th class="reference-heading">Range</th>@foreach (var block in blocks) { <th>@block.Name<small>@block.Crop@if (Document.Options.IncludeSoil) { <br />@block.SampleReference }</small></th> }</tr></thead><tbody>
+                    <table class="results">
+                        @if (PrintLayout) { @PrintColumns(blocks, true) }
+                        <thead><tr><th>Measure / unit</th><th class="reference-heading">Range</th>@foreach (var block in blocks) { <th class="block-heading"><span>@block.Name@if (!PrintLayout || commonCrop is null) { <small>@block.Crop</small> }@if (!PrintLayout && Document.Options.IncludeSoil) { <small>@block.SampleReference</small> }</span></th> }</tr></thead><tbody>
                         @foreach (var group in page.Groups)
                         {
                             <tr class="section-row"><th colspan="@(blocks.Length + 2)" style="@($"border-left:4px solid {group.Colour}")">@group.Title</th></tr>
@@ -109,9 +120,9 @@
         }
     }
     @* Agronomists review all theoretical requirements before the separate product recommendations. *@
-    @if (Document.Options.IncludeSoil && Document.Options.ShowRequiredAmounts)
+    @if (Document.Options.IncludeSoil && Show(SoilReportSection.RequiredAmounts, Document.Options.ShowRequiredAmounts))
     {
-        @foreach (var blocks in Included.Chunk(_amountBlocksPerPage))
+        @foreach (var blocks in PrintLayout ? SoilReportPrintLayout.Groups(Document, false) : Included.Chunk(_amountBlocksPerPage))
         {
             @foreach (var requirements in blocks.SelectMany(block => block.Requirements).DistinctBy(item => item.Key).Chunk(24))
             {
@@ -119,7 +130,9 @@
                     <SoilReportSheetHeader Document="Document" Brand="Brand" Title="Theoretical Elemental Requirements" />
                     <p>Kg/ha to soil target. These amounts may not be achievable in the medium term or in some cases ever. Consult your agronomist; multiple applications will usually be required.</p>
                     <div class="results-scroll" role="region" aria-label="Theoretical elemental requirements data" tabindex="0">
-                    <table class="block-amounts requirements-table"><thead><tr><th>Element / measure</th>@foreach (var block in blocks) { <th>@block.Name</th> }</tr></thead><tbody>
+                    <table class="block-amounts requirements-table">
+                        @if (PrintLayout) { @PrintColumns(blocks, false) }
+                        <thead><tr><th>Element / measure</th>@foreach (var block in blocks) { <th class="block-heading"><span>@block.Name</span></th> }</tr></thead><tbody>
                         @foreach (var requirement in requirements) { <tr><th>@requirement.Name</th>@foreach (var block in blocks) { <td>@Format(block.Requirements.FirstOrDefault(item => item.Key == requirement.Key)?.Amount, "#,##0.##")</td> }</tr> }
                     </tbody></table>
                     </div>
@@ -127,7 +140,7 @@
             }
         }
     }
-    @foreach (var blocks in (Document.Options.IncludeSoil ? Included : []).Chunk(_amountBlocksPerPage))
+    @foreach (var blocks in (Document.Options.IncludeSoil && Show(SoilReportSection.BalanceRecommendations) ? Included : []).Chunk(_amountBlocksPerPage))
     {
         var products = blocks.SelectMany(block => block.Recommendations).Where(item => item.Rate > 0).OrderBy(item => item.Order).Select(item => item.Product).Distinct().ToList();
         <section class="soil-sheet">
@@ -153,7 +166,7 @@
         </section>
     }
     @* Farm history needs two sampling dates to compare; multiple blocks or surveys on one day are not history. *@
-    @if (Document.Options.IncludeSoil && Document.Options.ShowHistory && Document.History.Select(round => round.Date.Date).Distinct().Count() > 1)
+    @if (Document.Options.IncludeSoil && Show(SoilReportSection.History, Document.Options.ShowHistory) && Document.History.Select(round => round.Date.Date).Distinct().Count() > 1)
     {
         @* Reserve a compact trend column; each continuation repeats the full-period trend for comparison. *@
         var history = Document.History.OrderBy(round => round.Date).ThenBy(round => round.SurveyId).ToList();
@@ -190,7 +203,7 @@
             }
         }
     }
-    @if (Document.Options.IncludeSoil && Document.Options.ShowSugarInputs)
+    @if (Document.Options.IncludeSoil && Show(SoilReportSection.SugarInputs, Document.Options.ShowSugarInputs))
     {
         @foreach (var block in Included.Where(block => block.SugarInputs.Count > 0))
         {
@@ -203,7 +216,7 @@
             </section>
         }
     }
-    @if (Document.Options.ShowIndividualBlockDetails)
+    @if (Show(SoilReportSection.IndividualBlockDetails, Document.Options.ShowIndividualBlockDetails))
     {
         var averages = SoilBlockDetailLayout.SurveyAverages(Document);
         var included = Included;
@@ -311,6 +324,8 @@
             }
         }
     }
+    @if (Show(SoilReportSection.Notes))
+    {
     <section class="soil-sheet">
         <SoilReportSheetHeader Document="Document" Brand="Brand" Title="@(Document.Options.IncludeSoil ? "Notes And Application Guidance" : "Notes")" />
         @foreach (var note in Document.Notes.Where(note => (Document.Options.IncludeSoil || note.RuleId == "disclaimer") && note.LabSoilIds.Any(id => Included.Any(block => block.LabSoilId == id))))
@@ -326,6 +341,7 @@
             </div>
         }
     </section>
+    }
     @if (IncludePrintFooter)
     {
         @* String component parameters need expressions to render the report's values, including the printed page footer. *@
@@ -344,10 +360,19 @@
     private IJSObjectReference? _navigationModule;
     [Parameter, EditorRequired] public SoilReportDocument Document { get; set; } = default!;
     [Parameter] public string? BrandKey { get; set; }
+    // Personal visibility choices never modify the frozen report or its material selection.
+    [Parameter] public SoilReportSectionPreference? Sections { get; set; }
+    [Parameter] public bool PrintLayout { get; set; }
     // Historical previews must not replace the current report's global print-page footer rules.
     [Parameter] public bool IncludePrintFooter { get; set; } = true;
     private ReportBrandOption Brand => ReportBranding.Get(BrandKey);
     private List<SoilReportBlock> Included => Document.ReportedBlocks;
+    private bool Show(SoilReportSection section, bool legacy = true) => Sections?.Includes(section) ?? legacy;
+    private RenderFragment PrintColumns(SoilReportBlock[] blocks, bool results) => @<colgroup>
+        <col style="width:38mm" />
+        @if (results) { <col style="width:34mm" /> }
+        @foreach (var block in blocks) { <col style="@FormattableString.Invariant($"width:{SoilReportPrintLayout.ColumnWidth(Document, block, results)}mm")" /> }
+    </colgroup>;
     // Preserve distinct saved block links, with names also separating older snapshots that have no block ID.
     private List<SoilReportBlock> ReportBlocks => Included.DistinctBy(block => (block.BlockId, block.Name.Trim().ToUpperInvariant()))
         .OrderBy(block => block.Name, StringComparer.OrdinalIgnoreCase).ToList();
@@ -376,7 +401,7 @@
                 <tbody>
                     @foreach (var row in matrix.Rows)
                     {
-                        <tr><th scope="row">@if (Document.Options.ShowIndividualBlockDetails) { <a class="block-detail-link" href="@($"#{DetailAnchor(row.Block)}")" @onclick:preventDefault @onclick="@(() => RevealBlock(row.Block))" title="@($"View {row.Block.Name} block details")">@row.Block.Name</a> } else { @row.Block.Name }
+                        <tr><th scope="row">@if (Show(SoilReportSection.IndividualBlockDetails, Document.Options.ShowIndividualBlockDetails)) { <a class="block-detail-link" href="@($"#{DetailAnchor(row.Block)}")" @onclick:preventDefault @onclick="@(() => RevealBlock(row.Block))" title="@($"View {row.Block.Name} block details")">@row.Block.Name</a> } else { @row.Block.Name }
                         </th>@foreach (var measure in matrix.Measures)
                             {
                                 var value = row.Value(measure.Key);

@@ -1,0 +1,16 @@
+@using MetaGrow.Shared.Models
+
+@* Separate pagination allows compact portrait groups without changing the online table layout. *@
+<div class="online-report">
+    <SoilReportContent Document="Document" BrandKey="@BrandKey" IncludePrintFooter="IncludePrintFooter" Sections="Sections" />
+</div>
+<div class="printed-report" aria-hidden="true" inert>
+    <SoilReportContent Document="Document" BrandKey="@BrandKey" IncludePrintFooter="IncludePrintFooter" Sections="Sections" PrintLayout="true" />
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SoilReportDocument Document { get; set; } = default!;
+    [Parameter] public string? BrandKey { get; set; }
+    [Parameter] public SoilReportSectionPreference? Sections { get; set; }
+    [Parameter] public bool IncludePrintFooter { get; set; } = true;
+}

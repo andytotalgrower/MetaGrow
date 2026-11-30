@@ -18,12 +18,22 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<MetaGrow.Shared.Models.SoilReportDefinition> SoilReportDefinitions => Set<MetaGrow.Shared.Models.SoilReportDefinition>();
     public DbSet<SoilReportDefinitionAudit> SoilReportDefinitionAudits => Set<SoilReportDefinitionAudit>();
     public DbSet<MetaGrow.Shared.Models.SoilDefinitionField> SoilReportDefinitionFields => Set<MetaGrow.Shared.Models.SoilDefinitionField>();
+    public DbSet<SoilReportSectionDefault> SoilReportSectionDefaults => Set<SoilReportSectionDefault>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
         SoilReportDefinitionMapping.Configure(builder);
         SoilReportMapping.Configure(builder);
+        // Defaults are shared by template while personal overrides remain in Identity's existing tokens.
+        builder.Entity<SoilReportSectionDefault>(entity =>
+        {
+            entity.HasKey(item => item.TemplateId);
+            entity.Property(item => item.TemplateId).ValueGeneratedNever();
+            entity.Property(item => item.PreferenceJson).IsRequired();
+            entity.Property(item => item.UpdatedByUserId).HasMaxLength(450).IsRequired();
+            entity.Property(item => item.Version).IsConcurrencyToken();
+        });
 
         if (Database.IsSqlServer())
         {

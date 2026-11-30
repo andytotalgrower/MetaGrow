@@ -79,6 +79,7 @@ builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<PasskeyService>();
 builder.Services.AddScoped<IReportShareTokenService, ReportShareTokenService>();
 builder.Services.AddScoped<ReportBrandPreferenceStore>();
+builder.Services.AddScoped<SoilReportSectionPreferenceStore>();
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportDefinitionStore>();
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportService>();
 

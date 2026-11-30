@@ -1,0 +1,7 @@
+/* Keep the print renderer measurable off-screen so DevExpress history charts initialize before
+   the browser captures print. Inert/aria-hidden keep its duplicate controls out of online navigation. */
+.printed-report { position:absolute; left:-100000px; width:186mm; opacity:0; pointer-events:none; }
+@media print {
+    .online-report { display:none!important; }
+    .printed-report { position:static; width:auto; opacity:1; pointer-events:auto; }
+}

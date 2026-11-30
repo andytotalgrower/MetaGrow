@@ -6,6 +6,7 @@
 @attribute [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist)]
 @inject SoilReportApiClient _api
 @inject IReportPreferenceApiClient _preferences
+@inject SoilReportSectionPreferenceApiClient _sectionPreferences
 @inject IToastNotificationService _toasts
 @inject NavigationManager _navigation
 @inject IJSRuntime _javascript
@@ -18,35 +19,37 @@
         <div class="title no-print"><h1 class="title-header-text">Sample report</h1><div class="title-content-text">Sample survey @SurveyId</div></div>
     }
     <div class="tools no-print" role="toolbar" aria-label="Report tools">
-        <div class="tools-navigation"><DxButton Text="Back to survey" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _navigation.NavigateTo($"/surveys/samples/{SurveyId}/edit"))" />
-            @if (_workspace?.Document is { } summary) { <span class="status">@summary.Status · Revision @summary.Revision</span> }
+        @* Icon actions retain accessible names and native tooltips for mouse and assistive-technology users. *@
+        <div class="tools-navigation"><DxButton IconCssClass="oi oi-arrow-left" aria-label="Back to survey" title="Back to survey" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _navigation.NavigateTo($"/surveys/samples/{SurveyId}/edit"))" />
             @if (_workspace?.Settings.TemplateId > 0 && (_workspace.Document is null || _workspace.Document.Status == "Editing"))
             {
-                <DxButton Text="Not sampled" title="Record survey items that were never collected" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _notSampledDialog!.ShowAsync(SurveyId))" />
+                <DxButton IconCssClass="oi oi-ban" aria-label="Not sampled" title="Not sampled — record survey items that were never collected" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _notSampledDialog!.ShowAsync(SurveyId))" />
             }
             @if (_workspace?.Settings.TemplateId > 0 && (_workspace.Document is null || _workspace.Document.Status is "Editing" or "Ready for QA"))
             {
-                <DxButton Text="Soil matches" title="Review how laboratory results match collected samples" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _matchingDialog!.ShowAsync(SurveyId))" />
+                <DxButton IconCssClass="oi oi-link-intact" aria-label="Soil matches" title="Soil matches — review laboratory results against collected samples" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _matchingDialog!.ShowAsync(SurveyId))" />
                 @if (_workspace.TissueMatching is not null || _workspace.Document?.Tissue.ExpectedSoilLabIds.Count > 0 || _workspace.Document?.Tissue.Samples.Count > 0)
                 {
-                    <DxButton Text="Tissue matches" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _matchingDialog!.ShowAsync(SurveyId, tissue: true))" />
+                    <DxButton IconCssClass="oi oi-beaker" aria-label="Tissue matches" title="Tissue matches" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _matchingDialog!.ShowAsync(SurveyId, tissue: true))" />
                 }
-                @if (_workspace?.Document?.Status == "Editing") { <DxButton Text="Templates" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _choosingTemplate = true)" /> }
+                @if (_workspace?.Document?.Status == "Editing") { <DxButton IconCssClass="oi oi-grid-two-up" aria-label="Templates" title="Choose soil and tissue templates" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _choosingTemplate = true)" /> }
             }
         </div>
         @if (_workspace?.Document is { } current)
         {
             <div class="tools-actions">
             @* Distinguish agronomist preparation from the primary print action using the themed info style. *@
-            @if (current.Status is "Editing" or "Ready for QA") { <DxButton Text="@(current.Status == "Editing" ? "Review actions and recommendations" : "Edit actions and recommendations")" title="Agronomist review before peer QA" RenderStyle="ButtonRenderStyle.Info" Enabled="@(!_busy)" Click="Edit" /> }
-            @if (current.Status == "Ready for QA") { <DxButton Text="Submit for peer QA" Enabled="@(!_busy)" Click="@(() => StartWorkflow("submit"))" /> }
-            @if (current.Status == "Awaiting QA") { <DxButton Text="Approve QA" Enabled="@(!_busy && _workspace.CanApprove)" title="@_workspace.ApprovalMessage" Click="@(() => StartWorkflow("approve"))" /> }
-            @if (current.Status != "Editing") { <DxButton Text="Return to editing" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => StartWorkflow("return"))" /> }
-            <DxButton Text="Audit" title="Workflow history, saved revisions and calculation trace" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="History" />
-            @if (current.Status == "Approved") { <ReportShareButton SurveyId="SurveyId" PropertyName="@current.PropertyName" ReportArea="soil" SoilRevisionId="current.Id" /> }
-            <DxButton Text="Print / save PDF" IconCssClass="oi oi-print" Enabled="@(!_busy)" Click="Print" />
+            @if (current.Status is "Editing" or "Ready for QA") { <DxButton IconCssClass="oi oi-pencil" aria-label="Review actions and recommendations" title="@(current.Status == "Editing" ? "Review actions and recommendations" : "Edit actions and recommendations")" RenderStyle="ButtonRenderStyle.Info" Enabled="@(!_busy)" Click="Edit" /> }
+            @if (current.Status == "Ready for QA") { <DxButton IconCssClass="oi oi-data-transfer-upload" aria-label="Submit for peer QA" title="Submit for peer QA" Enabled="@(!_busy)" Click="@(() => StartWorkflow("submit"))" /> }
+            @if (current.Status == "Awaiting QA") { <DxButton IconCssClass="oi oi-circle-check" aria-label="Approve QA" Enabled="@(!_busy && _workspace.CanApprove)" title="@($"Approve QA — {_workspace.ApprovalMessage}")" Click="@(() => StartWorkflow("approve"))" /> }
+            @if (current.Status != "Editing") { <DxButton IconCssClass="oi oi-action-undo" aria-label="Return to editing" title="Return to editing" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => StartWorkflow("return"))" /> }
+            <DxButton IconCssClass="oi oi-clock" aria-label="Audit" title="Audit — workflow history, saved revisions and calculation trace" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="History" />
+            @if (current.Status == "Approved") { <ReportShareButton SurveyId="SurveyId" PropertyName="@current.PropertyName" ReportArea="soil" SoilRevisionId="current.Id" IconOnly="true" /> }
+            <DxButton IconCssClass="oi oi-print" aria-label="Print / save PDF" title="Print / save PDF" Enabled="@(!_busy && _sectionsLoaded)" Click="Print" />
+            <SoilReportSectionPicker TemplateId="_workspace.Settings.TemplateId" TemplateName="@current.TemplateName" @bind-Value="_sections" Enabled="@(!_busy && _sectionsLoaded)" />
             </div>
         }
+        @if (_workspace?.Document is { } summary) { <small class="tools-revision">@summary.Status · Revision @summary.Revision</small> }
     </div>
     @* Only the report body scrolls; tools and the shared report footer stay available at either edge. *@
     <div class="report-scroll" role="region" aria-label="Report preview" tabindex="0">
@@ -62,7 +65,7 @@
         </section>
     }
     @* Forward the selected branding value rather than the name of the backing field. *@
-    @if (_workspace?.Document is { } document) { <SoilReportContent Document="document" BrandKey="@_brand" IncludePrintFooter="false" /> }
+    @if (_sectionsLoaded && _workspace?.Document is { } document) { <SoilReportView Document="document" BrandKey="@_brand" IncludePrintFooter="false" Sections="_sections" /> }
     @* Keep setup reachable after closing the popup, including a missing tissue choice on an existing soil report. *@
     else if (!_busy && (_workspace?.Settings.TemplateId == 0 || _workspace?.TemplateSelectionRequired == true)) { <DxButton Text="Select report templates" Click="@(() => _choosingTemplate = true)" /> }
     </div>
@@ -149,7 +152,8 @@
                 </section>
                 }
                 <section class="editor-section" aria-label="Report sections">
-                <h3>Report sections</h3>
+                <h3>Shared report sections</h3>
+                <p>These choices are saved with the reviewed report for public shares. Use Report sections in the toolbar for your personal on-screen and print preferences.</p>
                 <div class="block-choices">
                     <DxCheckBox @bind-Checked="_draft.Options.ShowStatusOverview">Status overview</DxCheckBox>
                     <DxCheckBox @bind-Checked="_draft.Options.ShowBlockDetails">Block results</DxCheckBox>
@@ -200,6 +204,8 @@
 @code {
     [Parameter] public int SurveyId { get; set; }
     private SoilReportWorkspace? _workspace;
+    private SoilReportSectionPreference _sections = new();
+    private bool _sectionsLoaded;
     private SoilReportEdit? _draft;
     private SoilReportTransition _workflow = new();
     private List<SoilReportAuditEntry> _history = [];
@@ -221,8 +227,15 @@
     protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) { await Load(); StateHasChanged(); } }
     private async Task Load() => await Run(async () =>
     {
+        // Never display a previous template's preferences while a new template is loading or has failed.
+        _sectionsLoaded = false;
         _brand = await _preferences.GetAsync();
         var settings = await _api.Settings(SurveyId);
+        if (settings.TemplateId > 0)
+        {
+            _sections = await _sectionPreferences.GetAsync(settings.TemplateId);
+            _sectionsLoaded = true;
+        }
         // Retain settings when completeness validation fails so the not-sampled action remains available.
         _workspace = new() { Settings = settings };
         if (settings.TemplatesComplete)

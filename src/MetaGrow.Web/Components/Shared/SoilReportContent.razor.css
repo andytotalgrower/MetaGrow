@@ -164,6 +164,22 @@ td small,th small { display:block; font-size:.66rem; font-weight:400; margin-top
 }
 @media(max-width:600px) { .soil-sheet { padding:1rem .65rem; } table { font-size:.7rem; } th,td { padding:.4rem .2rem; } .report-facts { grid-template-columns:1fr; } }
 @media print {
+    /* Only the print renderer packs more blocks; online columns retain their existing dimensions. */
+    .compact-print .results th:first-child,.compact-print .block-amounts.requirements-table th:first-child,
+    .compact-print .results .reference-heading { width:auto; }
+    .compact-print .block-heading { text-align:center; vertical-align:bottom; padding:2mm .5mm; }
+    /* Vertical writing participates in table sizing. Long names wrap into adjacent vertical lines. */
+    .compact-print .block-heading > span { display:inline-block; writing-mode:vertical-rl; transform:rotate(180deg); max-height:42mm; text-align:left; line-height:1.15; overflow-wrap:anywhere; }
+    .compact-print .block-heading small { margin:.6mm 0 0; font-size:7pt; }
+    .compact-crop { margin:2mm 0; font-size:8pt; }
+    .compact-print .results tbody td { padding-left:.6mm; padding-right:.6mm; }
+    .compact-print .result-reading { flex-wrap:wrap; gap:.5mm; }
+    .compact-print .result-reading strong { white-space:normal; overflow-wrap:anywhere; max-width:100%; }
+    .compact-print .result-target { white-space:normal; }
+    .compact-print .reference-values { gap:.6mm; white-space:normal; flex-wrap:wrap; justify-content:center; }
+    .compact-print .reference-values > span { font-size:6.5pt; }
+    .compact-print .reference-target { min-width:4.5mm; min-height:4.5mm; font-size:7pt; }
+    .compact-print .requirements-table tbody th,.compact-print .requirements-table tbody td { padding:.85mm .7mm; }
     .block-summary { padding:3mm 4mm; margin:3mm 0 5mm; border-radius:1mm; }
     .block-summary-list { columns:3; column-gap:5mm; }
     .block-summary-list li { padding:1mm 0; }

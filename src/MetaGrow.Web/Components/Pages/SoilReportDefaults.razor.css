@@ -1,0 +1,9 @@
+/* Match the existing administration editors and fluid page width. */
+.defaults-page { width:100%; padding:1rem; color:var(--mg-text); }
+h1 { font-size:1.85rem; margin:.3rem 0; }
+p { color:var(--mg-muted); }
+.card-panel { background:var(--mg-surface); border:1px solid var(--mg-border); border-radius:14px; padding:1rem; }
+.section-choices { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:.85rem; margin:1.25rem 0; }
+.buttons,.loading { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem; }
+.loading { margin:1rem 0; }
+.error { color:var(--mg-danger-text); }

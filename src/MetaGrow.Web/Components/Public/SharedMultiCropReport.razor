@@ -25,7 +25,7 @@ else if (_soilReport is not null)
 {
     <div class="soil-share-toolbar"><DxButton Text="Print / save PDF" Click="PrintSoil" /></div>
     @* Public soil output uses the same resolved brand as the other shared report types. *@
-    <SoilReportContent Document="_soilReport" BrandKey="@_brandKey" />
+    <SoilReportView Document="_soilReport" BrandKey="@_brandKey" />
     <style>@@media print { .soil-share-toolbar { display:none; } }</style>
 }
 else if (_multiCropReport is not null)

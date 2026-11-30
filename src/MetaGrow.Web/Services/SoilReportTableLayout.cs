@@ -8,11 +8,12 @@ public static class SoilReportTableLayout
 {
     private const int _rowsPerPage = 24;
 
-    public static List<SoilReportTablePage> Pages(SoilReportDocument document)
+    public static List<SoilReportTablePage> Pages(SoilReportDocument document, bool compactPrint = false)
     {
         var pages = new List<SoilReportTablePage>();
         var samples = TissueReportLayout.IncludedSamples(document);
-        foreach (var blocks in document.ReportedBlocks.Chunk(4))
+        // Screen columns keep their established layout; print groups follow numeric width rather than block-name length.
+        foreach (var blocks in compactPrint ? SoilReportPrintLayout.Groups(document, true) : document.ReportedBlocks.Chunk(4))
         {
             SoilReportTablePage? page = null;
             var used = 0;

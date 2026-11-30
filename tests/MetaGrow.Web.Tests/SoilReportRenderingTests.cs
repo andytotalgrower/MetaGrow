@@ -559,7 +559,61 @@ public sealed class SoilReportRenderingTests
         }
     }
 
-    private static async Task<string> Render(SoilReportDocument document)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Personal_sections_apply_to_online_and_print_without_changing_the_saved_revision(bool print)
+    {
+        var report = Example();
+        var preference = new SoilReportSectionPreference { HiddenSections = Enum.GetValues<SoilReportSection>().Where(section => section != SoilReportSection.BlockResults).ToList() };
+        // A user's presentation setting can display a section without rewriting older revision options.
+        report.Options.ShowBlockDetails = false;
+        var before = JsonSerializer.Serialize(report);
+        var html = await Render(report, print, preference);
+        Assert.Contains(">Block Results</h2>", html);
+        foreach (var title in new[] { "Report Summary", "Status Overview", "Theoretical Elemental Requirements", "Soil Balance Recommendations", "Notes And Application Guidance", "Block Detail" })
+            Assert.DoesNotContain($">{title}</h2>", html);
+        Assert.DoesNotContain("cover-sheet", html);
+        Assert.Equal(before, JsonSerializer.Serialize(report));
+        // Each available top-level section can also be selected on its own.
+        report.History.Add(new() { Date = new(2024, 9, 15), SurveyId = 98 });
+        report.Blocks[0].SugarInputs.Add(new() { Nutrient = "N", Amount = 15 });
+        foreach (var section in Enum.GetValues<SoilReportSection>())
+        {
+            preference.HiddenSections = Enum.GetValues<SoilReportSection>().Where(item => item != section).ToList();
+            var selected = await Render(report, print, preference);
+            Assert.Contains("class=\"soil-sheet", selected);
+            Assert.Equal(section == SoilReportSection.Cover, selected.Contains("cover-sheet"));
+            Assert.Equal(section == SoilReportSection.BlockResults, selected.Contains(">Block Results</h2>"));
+        }
+    }
+
+    [Fact]
+    public async Task Compact_print_rotates_block_headings_omits_sample_IDs_and_shares_common_crop_text()
+    {
+        var report = Example();
+        report.Blocks.ForEach(block => { block.Crop = "Sugarcane"; block.Name = "F0127A B 22 2 22 4 / " + block.LabSoilId; });
+        var before = JsonSerializer.Serialize(report);
+        var html = await Render(report, true);
+        var resultHead = Regex.Match(html, "<table class=\"results\".*?</thead>", RegexOptions.Singleline).Value;
+        Assert.Contains("block-heading", resultHead);
+        Assert.DoesNotContain("12341", resultHead);
+        Assert.DoesNotContain("Sugarcane", resultHead);
+        var resultPage = Regex.Matches(html, "<section class=\"soil-sheet\"[^>]*>.*?</section>", RegexOptions.Singleline)
+            .Select(match => match.Value).First(section => section.Contains(">Block Results</h2>"));
+        Assert.DoesNotContain("Survey 100", resultPage);
+        Assert.Contains("Crop: Sugarcane", html);
+        Assert.True(Regex.Matches(resultHead, "class=\"block-heading\"").Count > 4);
+        var requiredHead = Regex.Match(html, "<table class=\"block-amounts requirements-table\".*?</thead>", RegexOptions.Singleline).Value;
+        Assert.True(Regex.Matches(requiredHead, "class=\"block-heading\"").Count > 6);
+        Assert.Equal(before, JsonSerializer.Serialize(report));
+        await ExportPreview(html, "soil-report-compact-print.html");
+        // Mixed crops retain the exact crop beside each rotated block name.
+        report.Blocks[1].Crop = "Avocado (Hass)";
+        Assert.Contains("Avocado (Hass)", await Render(report, true));
+    }
+
+    private static async Task<string> Render(SoilReportDocument document, bool print = false, SoilReportSectionPreference? sections = null)
     {
         var collection = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime, NoJavaScript>();
         // Historical rows now use the same DevExpress services as the interactive/shared report host.
@@ -568,7 +622,7 @@ public sealed class SoilReportRenderingTests
         await using var services = collection.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         return await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<SoilReportContent>(ParameterView.FromDictionary(
-            new Dictionary<string, object?> { ["Document"] = document, ["BrandKey"] = ReportBranding.TotalGrowerServicesKey }))).ToHtmlString());
+            new Dictionary<string, object?> { ["Document"] = document, ["BrandKey"] = ReportBranding.TotalGrowerServicesKey, ["PrintLayout"] = print, ["Sections"] = sections }))).ToHtmlString());
     }
 
     private sealed class NoJavaScript : IJSRuntime

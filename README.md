@@ -2,6 +2,13 @@
 
 MetaGrow is Metagen's internal application for farm information, field and laboratory survey workflows, and agronomic reporting. It is a .NET 10 solution with an interactive server-side Blazor UI built with DevExpress Blazor components.
 
+## Shared production setup
+
+The common production procedure and configuration consolidation notes are in the sibling
+`Metagen.Shared\tools\README.md`. Its `Initialize-MetagenProductionEnvironment.ps1`
+covers all six apps, previews changes and preserves existing environment variables.
+Keep this application's configuration formats and deployment steps below when using it.
+
 ## Solution structure
 
 ```text
@@ -16,7 +23,7 @@ MetaGrow/
   MetaGrow.slnx
 ```
 
-The solution also references the sibling `ApiModels` and `Metagen.Shared` projects. Survey and report data is provided by the separately hosted `TgsApi.Core` service.
+The solution also references the sibling `ApiModels`, `Metagen.Shared` and `Metagen.AccountSettings.Razor` projects. Keep `Metagen.EfShared` alongside them for the shared library's own dependency. Survey and report data is provided by the separately hosted `TgsApi.Core` service. Production defaults are `https://grow.ourclientportal.com.au` for Web and `https://growapi.ourclientportal.com.au` for the API.
 
 ## Capabilities
 
@@ -24,6 +31,7 @@ The solution also references the sibling `ApiModels` and `Metagen.Shared` projec
 
 - Metagen-branded, responsive DevExpress navigation with light and dark themes
 - Registration-code onboarding, email confirmation, password reset, MFA, recovery codes and trusted devices
+- Passkey sign-in and shared My Account management at `/Account/Manage`
 - Role-based access for Admin, Agriculture Manager, Agronomist and Accountant users
 - Dashboard summaries and approval tasks appropriate to the signed-in role
 
@@ -45,12 +53,14 @@ See [AUTHENTICATION.md](AUTHENTICATION.md) for the authentication architecture a
 - Browser print/save-to-PDF and generated report filenames
 - PBD workbook downloads for multi-crop surveys
 - Named, revocable report links with downloadable QR codes and an anonymous read-only shared-report route
+- Combined soil/tissue reports, template and report-definition maintenance, and versioned peer-review/approval workflows
 
 ### Farm administration
 
 - Farm/grower search and reporting groups
 - Duplicate-property detection and dependency summaries
 - Reviewed property merge and deletion workflows with role-based approvals
+- Block merge workflows and live survey-change notifications from the TGS SignalR stream
 
 ## Architecture and security
 
@@ -67,7 +77,7 @@ Both applications write rolling Serilog files under `C:\Logs\MetaGrow`. Shared-r
 - .NET 10 SDK
 - Access to the DevExpress NuGet feed used by the Web project
 - SQL Server or SQL Server LocalDB for Identity, approvals and the server token cache
-- Sibling checkouts of `ApiModels` and `Metagen.Shared` at the paths referenced by `MetaGrow.slnx`
+- Sibling checkouts of `ApiModels`, `Metagen.Shared`, `Metagen.EfShared` and `Metagen.AccountSettings.Razor` at their project-reference paths
 - A runnable `TgsApi.Core` instance and valid TGS service settings
 - Microsoft Graph mail settings for account confirmation and password-reset email
 
@@ -75,11 +85,41 @@ Do not commit plaintext production credentials. The applications support encrypt
 
 Graph mail and TGS client defaults are maintained once in the sibling `Metagen.Shared/appsettings.Metagen.json` file, shared with MetaAgency and automatically copied to build/publish output. Application settings, development secrets and environment variables override these defaults. The API decrypts Graph credentials through `GetMetagenGraphMail`, using the same key-index-5 contract as MetaAgency. Database, API identity and public application URLs remain application-specific. Republish consumers after updating the shared defaults; no extra Graph or TGS environment variables are required.
 
+## Configuration
+
+Environment variables use `__` for `:`. The API and Web load the shared defaults through `AddMetagenSharedSettings`, then use their application-specific configuration.
+
+| Setting | Application | Purpose |
+|---|---|---|
+| `MySettings__DbTemplate` | API and Web | Plain database connection template |
+| `MySettings__DatabaseName` | API and Web | Plain database name; checked-in settings use `metagrow` |
+| `MySettings__Server1`, `MySettings__User1`, `MySettings__Password1` | API and Web | Encrypted SQL host, login and password, decrypted by `SettingsService` |
+| `ConnectionStrings__DefaultConnection` | API and Web | Fallback only when the encrypted template/server configuration is absent; does not override populated `MySettings` |
+| `Jwt__SigningKey` | API | Private signing key of at least 64 characters |
+| `Jwt__Issuer`, `Jwt__Audience` | API | Defaults `MetaGrow.Api` and `MetaGrow.Web`; access/refresh lifetimes default to 15 minutes/7 days |
+| `Api__BaseUrl` | Web | MetaGrow API address, including the correct local or hosted origin |
+| `WebBaseUrl` | API | Web origin for confirmation/recovery links and passkey validation |
+| `TgsApi__DevelopmentBaseUrl` | API and Web | Development TGS URL, currently `https://localhost:7095/` |
+| `MySettings__TgsApiUrl`, `MySettings__TgsApiGuid`, `MySettings__TgsApiEmail` | API and Web | Optional encrypted overrides for the shared TGS defaults |
+| `GraphMail__*` | API | Optional overrides for shared Graph account-mail settings; credential fields use key-index-5 encryption |
+| `Mfa__Required`, `Mfa__Issuer` | API | Authenticator policy and issuer; MFA defaults to required |
+| `Cors__WebOrigin` | API | Optional allowed browser origin; ordinary Web/API calls run server-to-server |
+| `RateLimiting__AuthPermitPerMinute` | API | Per-client authentication request limit, default 10 |
+
+Use the same database settings in API and Web: the Web cache and API Identity data share this application database. A machine-level `ConnectionStrings__DefaultConnection` alone will not redirect a host whose encrypted `MySettings` are already populated. Restart Visual Studio or the hosting process after changing environment variables.
+
+## Accounts and passkeys
+
+Registration requires an active MetaGrow TGS code with recognised role names and a configured Graph sender. The API rejects signup when Graph mail is unconfigured; queued mail delivery is handled separately. Confirm the address, sign in and complete the configured MFA flow. No application user or default password is seeded.
+
+My Account uses `Metagen.AccountSettings.Razor`. Users can manage authenticator/recovery settings and add, rename or delete up to ten passkeys. The login page supports an email hint or discoverable credentials. Passkeys require device user verification and are bound to the configured `WebBaseUrl`; localhost and hosted credentials are separate. The API keeps single-use ceremony state for five minutes in process, so a ceremony must finish on the same API instance.
+
 ## Run locally
 
 From the MetaGrow repository, start the TGS API first, then the MetaGrow API and Web app in separate terminals:
 
 ```powershell
+dotnet build MetaGrow.slnx
 dotnet run --project ..\TgsApi.Core\TgsApi.Core.csproj --launch-profile https
 dotnet run --project src\MetaGrow.Api\MetaGrow.Api.csproj --launch-profile https
 dotnet run --project src\MetaGrow.Web\MetaGrow.Web.csproj
@@ -96,7 +136,7 @@ Development endpoints:
 
 The development settings point the Web app to the local MetaGrow and TGS APIs. Outside Development, the applications use their configured API URLs and encrypted TGS settings.
 
-The API applies its EF Core migrations and ensures the four application roles exist when it starts. The Web app creates its SQL-backed token-cache table when required.
+The API applies its EF Core migrations and ensures the four application roles exist when it starts, including outside Development. The Web app creates `dbo.TokenCache` when required. Starting either host can therefore write to the selected application database; it is not a read-only connection test.
 
 ### Database migrations
 
@@ -108,7 +148,23 @@ dotnet ef migrations add DescriptiveMigrationName
 dotnet ef migrations has-pending-model-changes
 ```
 
-Do not create a second release script for the same MetaGrow-owned schema change. Changes to the separate TotalGS operational database—tables, stored procedures, outbox objects and survey data—belong in the `Database-totalgs` repository and must include both the individual object definition and a repeatable release script. MetaGrow EF migrations must never contain TotalGS objects.
+Do not create a second release script for the same MetaGrow-owned schema change. Changes to the separate TotalGS operational database—tables, stored procedures, outbox objects and survey data—belong in the `Database-totalgs` repository and must include both the individual object definition and a repeatable release script. MetaGrow EF migrations must never contain TotalGS objects. Database writes need the explicit approval required by the development instructions; never execute changes against `totalgs` from this work.
+
+## Deployment and persistent state
+
+Deploy API and Web to their separate hosts, with `Api:BaseUrl` pointing to the API root and `WebBaseUrl` to the Web origin. Keep each host's `App_Data/keys` directory across deployments; API and Web have distinct Data Protection application names. The SQL token cache is also required for sessions to survive Web restarts.
+
+Provision write access to `C:\Logs\MetaGrow`, the key directories and the application database objects used at startup. Deploy compatible TgsApi.Core/ApiModels changes and separately reviewed operational SQL before enabling features that depend on them. The TGS real-time listener reconnects and requests a catch-up notification; the Web host needs server-to-server access to that hub as well as the normal TGS API endpoints.
+
+## Further documentation
+
+- [Authentication architecture and role matrix](AUTHENTICATION.md)
+- [Soil and tissue reports and revision workflow](docs/soil-reports.md)
+- [Soil/tissue report definitions](docs/soil-report-definitions.md)
+- [Soil test template manager](docs/soil-test-template-manager.md)
+- [Block merge design](docs/block-merge-plan.md)
+
+Hosting, migrations and configuration are defined in [API Program.cs](src/MetaGrow.Api/Program.cs), [Web Program.cs](src/MetaGrow.Web/Program.cs) and [DbSeeder.cs](src/MetaGrow.Api/Data/DbSeeder.cs). Design notes may describe additional planned work; use the implementation when checking what is available.
 
 ## Tests
 

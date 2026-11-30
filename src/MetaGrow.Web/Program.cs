@@ -62,6 +62,7 @@ builder.Services.AddMetagenAccountSettings(options =>
 });
 builder.Services.AddScoped<ReportShareApiClient>();
 builder.Services.AddScoped<IReportPreferenceApiClient, ReportPreferenceApiClient>();
+builder.Services.AddScoped<SoilReportSectionPreferenceApiClient>();
 builder.Services.AddScoped<SoilReportDefinitionApiClient>();
 builder.Services.AddScoped<SoilReportApiClient>();
 builder.Services.AddScoped<PropertyDeletionApiClient>();

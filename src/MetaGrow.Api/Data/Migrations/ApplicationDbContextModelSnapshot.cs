@@ -17,7 +17,7 @@ namespace MetaGrow.Api.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -587,6 +587,32 @@ namespace MetaGrow.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("SoilReportRevisions", (string)null);
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Data.SoilReportSectionDefault", b =>
+                {
+                    b.Property<int>("TemplateId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PreferenceJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("UpdatedByUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("TemplateId");
+
+                    b.ToTable("SoilReportSectionDefaults");
                 });
 
             modelBuilder.Entity("MetaGrow.Api.Data.SoilReportState", b =>

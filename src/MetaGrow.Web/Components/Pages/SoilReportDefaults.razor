@@ -1,0 +1,71 @@
+@page "/admin/soil-report-defaults"
+@using ApiModels.MetaGrow
+@using MetaGrow.Shared.Models
+@using MetaGrow.Web.Services
+@attribute [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager)]
+@inject SoilReportApiClient _reports
+@inject SoilReportSectionPreferenceApiClient _preferences
+@inject IToastNotificationService _toasts
+
+<PageTitle>Soil report defaults | MetaGrow</PageTitle>
+<DxToastProvider Name="SoilDefaultsMessages" MaxToastCount="3" HorizontalAlignment="HorizontalAlignment.Right" StickToViewport="true" />
+<div class="defaults-page">
+    <header><AdminBackLink /><h1>Soil report defaults</h1><p>Choose the default sections for each soil template. These apply to on-screen reports and print/PDF until a user saves personal preferences.</p></header>
+    <section class="card-panel" aria-label="Template report defaults" aria-busy="@(_busy ? "true" : "false")">
+        <label for="report-default-template">Soil template</label>
+        <DxComboBox Id="report-default-template" Data="_templates" TData="SoilTemplateSummary" TValue="int" Value="_templateId" ValueChanged="SelectTemplate" TextFieldName="TemplateName" ValueFieldName="TemplateId" NullText="Choose a soil template" SearchMode="ListSearchMode.AutoSearch" SearchFilterCondition="ListSearchFilterCondition.Contains" Enabled="@(!_busy)" />
+        @if (_busy) { <div class="loading" role="status"><DxWaitIndicator Visible="true" /><span>Loading or saving defaults…</span></div> }
+        @if (_error.Length > 0) { <p class="error" role="alert">@_error</p><DxButton Text="Reload" Click="Reload" Enabled="@(!_busy)" /> }
+        @if (_draft is not null)
+        {
+            <div class="section-choices">
+                @foreach (var section in SoilReportSectionPreference.Sections)
+                {
+                    <DxCheckBox CheckType="CheckType.Switch" Checked="_draft.Preference.Includes(section.Key)" CheckedChanged="@((bool include) => _draft.Preference.SetIncluded(section.Key, include))" Enabled="@(!_busy)">@section.Label</DxCheckBox>
+                }
+            </div>
+            <p>Unavailable sections are omitted automatically. Standard defaults include all main sections and leave individual block details off.</p>
+            <div class="buttons">
+                <DxButton Text="Restore standard defaults" RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => _draft.Preference = new())" Enabled="@(!_busy)" />
+                <DxButton Text="Save template defaults" Click="Save" Enabled="@(!_busy && _error.Length == 0 && _draft.Preference.IsValid)" />
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private List<SoilTemplateSummary> _templates = [];
+    private int _templateId;
+    private SoilReportSectionDefaults? _draft;
+    private bool _busy = true;
+    private string _error = "";
+    protected override Task OnInitializedAsync() => Reload();
+    private async Task Reload() => await Run(async () =>
+    {
+        _templates = (await _reports.Options()).Templates;
+        if (_templateId > 0) _draft = await _preferences.GetDefaultsAsync(_templateId);
+    });
+    private async Task SelectTemplate(int templateId)
+    {
+        _templateId = templateId; _draft = null;
+        if (templateId > 0) await Run(async () => _draft = await _preferences.GetDefaultsAsync(templateId));
+    }
+    private async Task Save() => await Run(async () =>
+    {
+        await _preferences.SaveDefaultsAsync(_templateId, _draft!);
+        // Reload the persisted concurrency version so a second save uses the current defaults.
+        _draft = await _preferences.GetDefaultsAsync(_templateId);
+        _toasts.ShowToast(new ToastOptions { ProviderName = "SoilDefaultsMessages", Title = "Template report defaults saved", RenderStyle = ToastRenderStyle.Success });
+    });
+    private async Task Run(Func<Task> operation)
+    {
+        _busy = true; _error = "";
+        try { await operation(); }
+        catch (Exception exception)
+        {
+            _error = exception.Message;
+            _toasts.ShowToast(new ToastOptions { ProviderName = "SoilDefaultsMessages", Title = "Report defaults unavailable", Text = _error, RenderStyle = ToastRenderStyle.Danger });
+        }
+        finally { _busy = false; }
+    }
+}
