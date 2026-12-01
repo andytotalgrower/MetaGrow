@@ -1,0 +1,45 @@
+@implements IAsyncDisposable
+@inject IJSRuntime _js
+
+@* Observe the actual container, including drawer changes and display:none mobile breakpoints. *@
+<div class="grid-container" @ref="_container">@ChildContent</div>
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback Expanded { get; set; }
+    private readonly string _observerId = Guid.NewGuid().ToString("N");
+    private ElementReference _container;
+    private IJSObjectReference? _module;
+    private DotNetObjectReference<ResponsiveGrid>? _reference;
+    private bool _disposed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _reference = DotNetObjectReference.Create(this);
+        try
+        {
+            _module = await _js.InvokeAsync<IJSObjectReference>("import", "./scripts/grid-resizing.js");
+            if (_disposed) { await _module.DisposeAsync(); return; }
+            await _module.InvokeVoidAsync("observe", _observerId, _container, _reference);
+        }
+        catch (JSDisconnectedException) { }
+    }
+
+    [JSInvokable]
+    public Task HandleExpanded() => _disposed ? Task.CompletedTask : Expanded.InvokeAsync();
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        _reference?.Dispose();
+        if (_module is null) return;
+        try
+        {
+            // Conditional grid rendering must not leave an observer or a delayed callback behind.
+            await _module.InvokeVoidAsync("disconnect", _observerId);
+            await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException) { }
+    }
+}

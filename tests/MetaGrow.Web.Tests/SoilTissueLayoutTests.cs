@@ -33,21 +33,23 @@ public sealed class SoilTissueLayoutTests
         Assert.All(tissue, matrix => Assert.True(32 + matrix.Measures.Sum(measure => matrix.Widths[measure.Key]) * 7.5 <= 186));
     }
 
-    [Fact]
-    public void Repeated_tissue_samples_and_parts_retain_separate_values_after_all_soil_rows()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Repeated_tissue_samples_and_parts_retain_separate_values_after_all_soil_rows(bool print)
     {
         var report = Example(6, 30);
         report.Tissue.Samples.Add(new() { LabTissueId = 101, SoilLabIds = [1], BlockName = "Block 1", SamplePart = "Leaf", SampleReference = "Repeat",
             Values = new() { ["M0"] = new() { Value = 999, Target = 4, Minimum = 3, Maximum = 5 } } });
         report.Tissue.Samples.Add(new() { LabTissueId = 102, SoilLabIds = [1], BlockName = "Block 1", SamplePart = "Petiole", SampleReference = "Petiole",
             Values = new() { ["M0"] = new() { Value = 777 } } });
-        var pages = SoilReportTableLayout.Pages(report);
+        var pages = SoilReportTableLayout.Pages(report, print);
         foreach (var blockPages in pages.GroupBy(page => page.Blocks[0].LabSoilId))
         {
             var groups = blockPages.SelectMany(page => page.Groups).ToList();
             Assert.Equal(30, groups.Where(group => !group.IsTissue).Sum(group => group.Measures.Count));
             Assert.DoesNotContain(groups.SkipWhile(group => !group.IsTissue), group => !group.IsTissue);
-            Assert.All(blockPages, page => Assert.True(page.Groups.Sum(group => group.Measures.Count + (group.IsTissue ? 3 : 0)) <= 24));
+            if (!print) Assert.Single(blockPages); // Screen soil and repeated tissue rows stay in one continuous table.
         }
         var firstBlockGroups = pages.Where(page => page.Blocks[0].LabSoilId == 1).SelectMany(page => page.Groups).Where(group => group.IsTissue).ToList();
         Assert.Equal(32, firstBlockGroups.Sum(group => group.Measures.Count));

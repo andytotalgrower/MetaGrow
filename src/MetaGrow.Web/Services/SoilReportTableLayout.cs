@@ -3,54 +3,75 @@ using MetaGrow.Web.Models;
 
 namespace MetaGrow.Web.Services;
 
-/// <summary>Appends tissue to each soil block group, keeping portrait continuations and all separate samples.</summary>
+/// <summary>Keeps screen tables continuous and paginates portrait output without losing separate tissue samples.</summary>
 public static class SoilReportTableLayout
 {
-    private const int _rowsPerPage = 24;
-
     public static List<SoilReportTablePage> Pages(SoilReportDocument document, bool compactPrint = false)
+    {
+        if (compactPrint) return PrintPages(document);
+        var blocks = document.ReportedBlocks.ToArray();
+        if (blocks.Length == 0) return [];
+        var samples = TissueReportLayout.IncludedSamples(document);
+        // Browsers can scroll wide/long tables. Never turn the same screen table into
+        // artificial pages just because it has more than 24 measurements or four blocks.
+        var groups = (document.Options.IncludeSoil ? document.Measures : []).GroupBy(measure => measure.Section)
+            .Select(group => new SoilReportTableGroup(group.Key, group.First().SectionColour, group.ToList()))
+            .Concat(TissueGroups(document, blocks, samples)).ToList();
+        return groups.Count == 0 ? [] : [new(blocks, groups)];
+    }
+
+    private static List<SoilReportTablePage> PrintPages(SoilReportDocument document)
     {
         var pages = new List<SoilReportTablePage>();
         var samples = TissueReportLayout.IncludedSamples(document);
-        // Screen columns keep their established layout; print groups follow numeric width rather than block-name length.
-        foreach (var blocks in compactPrint ? SoilReportPrintLayout.Groups(document, true) : document.ReportedBlocks.Chunk(4))
+        foreach (var blocks in SoilReportPrintLayout.Groups(document, SoilReportSection.BlockResults))
         {
+            var groups = (document.Options.IncludeSoil ? document.Measures : []).GroupBy(measure => measure.Section)
+                .Select(group => new SoilReportTableGroup(group.Key, group.First().SectionColour, group.ToList()))
+                .Concat(TissueGroups(document, blocks, samples));
             SoilReportTablePage? page = null;
-            var used = 0;
-            // Retain the established soil-only pagination, then use spare space for tissue.
-            foreach (var measures in (document.Options.IncludeSoil ? document.Measures : []).Chunk(_rowsPerPage))
+            var headingHeight = SoilReportPrintLayout.ResultsHeadingHeight(document, blocks);
+            var used = headingHeight;
+            foreach (var group in groups)
             {
-                page = new(blocks, measures.GroupBy(measure => measure.Section)
-                    .Select(group => new SoilReportTableGroup(group.Key, group.First().SectionColour, group.ToList())).ToList());
-                pages.Add(page);
-                used = measures.Length;
-            }
-            var relevant = samples.Where(sample => blocks.Any(block => sample.SoilLabIds.Contains(block.LabSoilId))).ToList();
-            foreach (var part in relevant.GroupBy(sample => sample.SamplePart.Trim(), StringComparer.OrdinalIgnoreCase))
-            {
-                // Align like sample parts. A second sample gets a second row set, never an arbitrary first value or average.
-                var byBlock = blocks.Select(block => part.Where(sample => sample.SoilLabIds.Contains(block.LabSoilId))
-                    .OrderBy(sample => sample.LabTissueId).ToList()).ToList();
-                for (var sampleIndex = 0; sampleIndex < byBlock.Max(list => list.Count); sampleIndex++)
+                SoilReportTableGroup? continuation = null;
+                foreach (var measure in group.Measures)
                 {
-                    var columns = byBlock.Select(list => list.ElementAtOrDefault(sampleIndex)).ToArray();
-                    var measures = TissueReportLayout.VisibleMeasures(document, columns.OfType<TissueReportSample>());
-                    var offset = 0;
-                    while (offset < measures.Count)
+                    var rowHeight = SoilReportPrintLayout.ResultsRowHeight(document, blocks, group, measure);
+                    // Repeated group headings and tissue source rows need real space too.
+                    var groupHeight = SoilReportPrintLayout.ResultsGroupHeadingHeight(document, blocks, group);
+                    if (page is not null && used + rowHeight + (continuation is null ? groupHeight : 0) > SoilReportPrintLayout._resultsPageHeight)
                     {
-                        // Reserve heading and per-block sample references each time a tissue table continues.
-                        if (page is null || used + 4 > _rowsPerPage)
-                        {
-                            page = new(blocks, []); pages.Add(page); used = 0;
-                        }
-                        var count = Math.Min(measures.Count - offset, _rowsPerPage - used - 3);
-                        page.Groups.Add(new("Tissue Nutrients", "#639f43", measures.Skip(offset).Take(count).ToList(), columns));
-                        used += count + 3;
-                        offset += count;
+                        page = null; continuation = null; used = headingHeight;
                     }
+                    if (page is null) { page = new(blocks, []); pages.Add(page); }
+                    if (continuation is null)
+                    {
+                        continuation = group with { Measures = [] };
+                        page.Groups.Add(continuation);
+                        used += groupHeight;
+                    }
+                    continuation.Measures.Add(measure);
+                    used += rowHeight;
                 }
             }
         }
         return pages;
+    }
+
+    private static IEnumerable<SoilReportTableGroup> TissueGroups(SoilReportDocument document, SoilReportBlock[] blocks, List<TissueReportSample> samples)
+    {
+        var relevant = samples.Where(sample => blocks.Any(block => sample.SoilLabIds.Contains(block.LabSoilId))).ToList();
+        foreach (var part in relevant.GroupBy(sample => sample.SamplePart.Trim(), StringComparer.OrdinalIgnoreCase))
+        {
+            // Screen and print share matching: repeats get separate rows and are never averaged.
+            var byBlock = blocks.Select(block => part.Where(sample => sample.SoilLabIds.Contains(block.LabSoilId))
+                .OrderBy(sample => sample.LabTissueId).ToList()).ToList();
+            for (var sampleIndex = 0; sampleIndex < byBlock.Max(list => list.Count); sampleIndex++)
+            {
+                var columns = byBlock.Select(list => list.ElementAtOrDefault(sampleIndex)).ToArray();
+                yield return new("Tissue Nutrients", "#639f43", TissueReportLayout.VisibleMeasures(document, columns.OfType<TissueReportSample>()), columns);
+            }
+        }
     }
 }

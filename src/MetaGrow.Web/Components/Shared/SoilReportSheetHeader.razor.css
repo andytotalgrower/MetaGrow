@@ -4,4 +4,28 @@ h2 { margin:.35rem 0; font-size:1.65rem; line-height:1.2; }
 p, small { margin:0; font-size:.78rem; }
 .identity { text-align:right; min-width:130px; }
 img { display:block; margin-left:auto; margin-bottom:.5rem; max-width:150px; max-height:48px; object-fit:contain; background:white; border-radius:4px; padding:4px; }
+@media screen {
+    /* Compact online titles and identity leave the available screen height to the table. */
+    .soil-sheet-header { gap:.6rem; padding-bottom:.4rem; margin-bottom:.6rem; border-bottom-width:2px; }
+    h2 { margin:.15rem 0; font-size:1.25rem; }
+    img { max-width:120px; max-height:30px; padding:0; margin-bottom:2px; }
+    .compact-results-header { align-items:center; padding:0; margin:0 0 4px; border:0; }
+    .compact-results-header span { display:none; }
+    .compact-results-header h2 { margin:0 0 2px; font-size:1.2rem; }
+    .compact-results-header p { font-size:12px; line-height:1.2; }
+    .compact-results-header small { font-size:11px; line-height:1.1; }
+    .compact-results-header .identity { min-width:110px; }
+    .compact-results-header img { max-width:110px; max-height:24px; }
+}
 @media print { h2 { font-size:18pt; } span { color:#52616a; } .identity { min-width:36mm; } img { max-width:38mm; max-height:13mm; } p,small { font-size:8pt; } }
+@media print {
+    /* The results page keeps its identity and status on two compact lines; the parent
+       draws one divider below the title, legend and notes instead of spacing them apart. */
+    .compact-results-header { align-items:center; gap:3mm; padding:0; margin:0 0 1mm; border:0; }
+    .compact-results-header span { display:none; }
+    .compact-results-header h2 { font-size:15pt; margin:0 0 .6mm; }
+    .compact-results-header p { line-height:1.2; }
+    .compact-results-header .identity { min-width:32mm; }
+    .compact-results-header img { max-width:32mm; max-height:7mm; padding:0; margin-bottom:.5mm; }
+    .compact-results-header small { font-size:7pt; line-height:1.1; }
+}

@@ -20,7 +20,7 @@
     }
     <div class="tools no-print" role="toolbar" aria-label="Report tools">
         @* Icon actions retain accessible names and native tooltips for mouse and assistive-technology users. *@
-        <div class="tools-navigation"><DxButton IconCssClass="oi oi-arrow-left" aria-label="Back to survey" title="Back to survey" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _navigation.NavigateTo($"/surveys/samples/{SurveyId}/edit"))" />
+        <div class="tools-navigation"><DxButton IconCssClass="oi oi-arrow-left" aria-label="Back to Sample surveys" title="Back to Sample surveys" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _navigation.NavigateTo(SampleSurveyNavigation.FinderUrl(SurveyId, _workspace?.Document?.SurveyDate)))" />
             @if (_workspace?.Settings.TemplateId > 0 && (_workspace.Document is null || _workspace.Document.Status == "Editing"))
             {
                 <DxButton IconCssClass="oi oi-ban" aria-label="Not sampled" title="Not sampled — record survey items that were never collected" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _notSampledDialog!.ShowAsync(SurveyId))" />
@@ -34,16 +34,19 @@
                 }
                 @if (_workspace?.Document?.Status == "Editing") { <DxButton IconCssClass="oi oi-grid-two-up" aria-label="Templates" title="Choose soil and tissue templates" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _choosingTemplate = true)" /> }
             }
+            @if (_workspace?.Document is { } editable)
+            {
+                @* Keep Edit last in the navigation group, after the report's audit history. *@
+                <DxButton IconCssClass="oi oi-clock" aria-label="Audit" title="Audit — workflow history, saved revisions and calculation trace" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="History" />
+                @if (editable.Status is "Editing" or "Ready for QA") { <DxButton IconCssClass="oi oi-pencil" aria-label="Review actions and recommendations" title="@(editable.Status == "Editing" ? "Review actions and recommendations" : "Edit actions and recommendations")" RenderStyle="ButtonRenderStyle.Info" Enabled="@(!_busy)" Click="Edit" /> }
+            }
         </div>
         @if (_workspace?.Document is { } current)
         {
             <div class="tools-actions">
-            @* Distinguish agronomist preparation from the primary print action using the themed info style. *@
-            @if (current.Status is "Editing" or "Ready for QA") { <DxButton IconCssClass="oi oi-pencil" aria-label="Review actions and recommendations" title="@(current.Status == "Editing" ? "Review actions and recommendations" : "Edit actions and recommendations")" RenderStyle="ButtonRenderStyle.Info" Enabled="@(!_busy)" Click="Edit" /> }
             @if (current.Status == "Ready for QA") { <DxButton IconCssClass="oi oi-data-transfer-upload" aria-label="Submit for peer QA" title="Submit for peer QA" Enabled="@(!_busy)" Click="@(() => StartWorkflow("submit"))" /> }
             @if (current.Status == "Awaiting QA") { <DxButton IconCssClass="oi oi-circle-check" aria-label="Approve QA" Enabled="@(!_busy && _workspace.CanApprove)" title="@($"Approve QA — {_workspace.ApprovalMessage}")" Click="@(() => StartWorkflow("approve"))" /> }
             @if (current.Status != "Editing") { <DxButton IconCssClass="oi oi-action-undo" aria-label="Return to editing" title="Return to editing" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => StartWorkflow("return"))" /> }
-            <DxButton IconCssClass="oi oi-clock" aria-label="Audit" title="Audit — workflow history, saved revisions and calculation trace" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="History" />
             @if (current.Status == "Approved") { <ReportShareButton SurveyId="SurveyId" PropertyName="@current.PropertyName" ReportArea="soil" SoilRevisionId="current.Id" IconOnly="true" /> }
             <DxButton IconCssClass="oi oi-print" aria-label="Print / save PDF" title="Print / save PDF" Enabled="@(!_busy && _sectionsLoaded)" Click="Print" />
             <SoilReportSectionPicker TemplateId="_workspace.Settings.TemplateId" TemplateName="@current.TemplateName" @bind-Value="_sections" Enabled="@(!_busy && _sectionsLoaded)" />

@@ -33,19 +33,20 @@
     {
         <div class="editor-toolbar" role="toolbar" aria-label="Sample survey actions">
             <div class="toolbar-left">
-                <DxButton Text="Back to Sample surveys" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToSurveys" />
-                <DxButton Text="View imported results" RenderStyle="ButtonRenderStyle.Secondary" Click="ViewLabData" />
+                @* Match the report/finder icons and retain accessible names alongside native tooltips. *@
+                <DxButton IconCssClass="oi oi-arrow-left" aria-label="Back to Sample surveys" title="Back to Sample surveys" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToSurveys" />
+                <DxButton IconCssClass="oi oi-spreadsheet" aria-label="View imported results" title="View imported results" RenderStyle="ButtonRenderStyle.Secondary" Click="ViewLabData" />
                 @if (CanImportResults)
                 {
-                    <DxButton Text="@ImportResultsButtonText" RenderStyle="ButtonRenderStyle.Secondary" Click="ImportResults" />
+                    <DxButton IconCssClass="oi oi-data-transfer-upload" aria-label="@ImportResultsButtonText" title="@ImportResultsButtonText" RenderStyle="ButtonRenderStyle.Secondary" Click="ImportResults" />
                 }
             </div>
             <div class="toolbar-actions">
                 @if (_canEditOperations || _canEditFinance)
                 {
-                    <DxButton Text="Save changes" RenderStyle="ButtonRenderStyle.Primary" Enabled="@(!_busy)" Click="SaveAsync" />
+                    <DxButton IconCssClass="icon icon-save" aria-label="Save changes" title="Save changes" RenderStyle="ButtonRenderStyle.Primary" Enabled="@(!_busy)" Click="SaveAsync" />
                 }
-                <DxButton Text="@(_pendingDeletion is null ? "Request deletion" : "Deletion awaiting approval")"
+                <DxButton IconCssClass="oi oi-trash" aria-label="@(_pendingDeletion is null ? "Request deletion" : "Deletion awaiting approval")" title="@(_pendingDeletion is null ? "Request deletion" : "Deletion awaiting approval")"
                           RenderStyle="ButtonRenderStyle.Danger" RenderStyleMode="ButtonRenderStyleMode.Outline"
                           Enabled="@(!_busy && _pendingDeletion is null)" Click="OpenDeletionPreviewAsync" />
             </div>
@@ -1191,7 +1192,7 @@
         RenderStyle = style,
         DisplayTime = TimeSpan.FromSeconds(10)
     });
-    private void BackToSurveys() => Navigation.NavigateTo("/surveys/samples");
+    private void BackToSurveys() => Navigation.NavigateTo(SampleSurveyNavigation.FinderUrl(SurveyId, _editor?.SurveyDate));
     private void ViewLabData() => Navigation.NavigateTo($"/surveys/samples/{SurveyId}/lab-results");
     private void ImportResults() => Navigation.NavigateTo($"/surveys/samples/{SurveyId}/import");
     private static int ResultTypeOrder(string resultType) => resultType switch

@@ -1,3 +1,5 @@
 /* Reuse the report editor's spaced, themed controls inside the DevExpress popup. */
 .section-picker { display:grid; gap:.65rem; padding:.25rem; }
 .section-picker p { margin:0 0 .35rem; color:var(--mg-muted); }
+/* Match the report editor's footer spacing, including when buttons wrap on a small screen. */
+.section-picker-footer { display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:.75rem; width:100%; }

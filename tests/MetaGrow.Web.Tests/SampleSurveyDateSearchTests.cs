@@ -1,5 +1,7 @@
 using System.Reflection;
 using ApiModels;
+using System.Text.Json;
+using MetaGrow.Shared;
 using MetaGrow.Web.Components.Pages;
 using Metagen.Shared.Services;
 using Microsoft.AspNetCore.Components;
@@ -93,6 +95,98 @@ public sealed class SampleSurveyDateSearchTests
         }
     }
 
+    [Fact]
+    public async Task Further_searches_keep_new_filters_instead_of_forcing_the_old_return_survey_into_view()
+    {
+        var (page, api) = CreatePage();
+        using (page)
+        {
+            page.RequestedSurveyId = 6736;
+            Set(page, "_revealedSurveyId", 6736);
+            Set(page, "_propertySearch", "Other farm");
+            api.Response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            api.Response.SetResult([
+                new() { SurveyId = 6736, PropertyName = "Reinaudo", NutritionSampleCount = 1 },
+                new() { SurveyId = 7000, PropertyName = "Other farm", NutritionSampleCount = 1 }]);
+            await Input(page, "01/09/2026");
+            Assert.Equal("Other farm", Get(page, "_propertySearch"));
+            var visible = (IReadOnlyList<SampleSurveySummaryDto>)typeof(Samples).GetProperty("FilteredSurveys", Hidden)!.GetValue(page)!;
+            Assert.Equal(7000, Assert.Single(visible).SurveyId);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task Complete_typed_To_dates_clear_the_warning_before_blur(int days)
+    {
+        var (page, api) = CreatePage();
+        using (page)
+        {
+            var today = DateTime.Today;
+            Set(page, "_startDate", today.AddMonths(-1));
+            Set(page, "_endDate", today.AddDays(-1));
+            Assert.Equal(true, typeof(Samples).GetProperty("EndDateIsPast", Hidden)!.GetValue(page));
+            var changed = Call(page, "DateInputAsync", new ChangeEventArgs
+                { Value = today.AddDays(days).ToString("d/M/yyyy", System.Globalization.CultureInfo.InvariantCulture) }, false);
+            // Check synchronously while the debounced request is still pending: no blur event is needed.
+            Assert.Equal(false, typeof(Samples).GetProperty("EndDateIsPast", Hidden)!.GetValue(page));
+            await changed;
+            Assert.Equal(today.AddDays(days), Assert.Single(api.Calls).End);
+        }
+    }
+
+    [Fact]
+    public async Task Clear_filters_resets_dates_and_every_filter_saves_cookies_and_refreshes_results()
+    {
+        var (page, api) = CreatePage();
+        using (page)
+        {
+            page.RequestedSurveyId = 6736;
+            page.RequestedSurveyDate = new(2025, 9, 16);
+            Set(page, "_highlightedSurveyId", 6736);
+            Set(page, "_startDateInput", "16/09/202");
+            Set(page, "_endDateInput", "16/09/2025");
+            Set(page, "_propertySearch", "Reinaudo");
+            Set(page, "_agronomistId", 12);
+            Set(page, "_category", "Chemistry");
+            Set(page, "_workflow", "At lab");
+            Set(page, "_labId", 3);
+            Set(page, "_testTypeId", 44);
+            var expected = SampleSurveyFilterPreferences.CreateDefault(DateTime.Today);
+            await Call(page, "ClearResultFiltersAsync");
+            var cookies = (NoopJs)typeof(Samples).GetProperty("JS", Hidden)!.GetValue(page)!;
+            Assert.Equal(expected, JsonSerializer.Deserialize<SampleSurveyFilterPreferences>(cookies.Saved!));
+            Assert.Equal((expected.StartDate, expected.EndDate), Assert.Single(api.Calls));
+            Assert.Equal(expected.StartDate, Get(page, "_startDate"));
+            Assert.Equal(expected.EndDate, Get(page, "_endDate"));
+            Assert.Null(Get(page, "_startDateInput")); Assert.Null(Get(page, "_endDateInput"));
+            Assert.Null(Get(page, "_highlightedSurveyId"));
+            Assert.Equal(false, typeof(Samples).GetProperty("EndDateIsPast", Hidden)!.GetValue(page));
+            // Reopening restores the actual reset values rather than the earlier historical search.
+            using var reopened = new Samples();
+            typeof(Samples).GetProperty("JS", Hidden)!.SetValue(reopened, cookies);
+            await Call(reopened, "RestoreFiltersAsync");
+            Assert.Equal(expected.StartDate, Get(reopened, "_startDate"));
+            Assert.Equal(expected.EndDate, Get(reopened, "_endDate"));
+            Assert.Null(Get(reopened, "_propertySearch"));
+        }
+    }
+
+    [Fact]
+    public async Task Clear_filters_cancels_a_pending_historical_date_search()
+    {
+        var (page, api) = CreatePage();
+        using (page)
+        {
+            var pending = Input(page, "01/09/2025");
+            await Call(page, "ClearResultFiltersAsync");
+            await pending;
+            var expected = SampleSurveyFilterPreferences.CreateDefault(DateTime.Today);
+            Assert.Equal((expected.StartDate, expected.EndDate), Assert.Single(api.Calls));
+        }
+    }
+
     private static (Samples Page, SearchApi Api) CreatePage()
     {
         var page = new Samples();
@@ -125,7 +219,13 @@ public sealed class SampleSurveyDateSearchTests
 
     private sealed class NoopJs : IJSRuntime
     {
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => ValueTask.FromResult(default(TValue)!);
+        public string? Saved { get; private set; }
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+        {
+            if (identifier == "metaGrowFilterPreferences.set") Saved = (string)args![1]!;
+            if (identifier == "metaGrowFilterPreferences.get") return ValueTask.FromResult((TValue)(object?)Saved!);
+            return ValueTask.FromResult(default(TValue)!);
+        }
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<TValue>(identifier, args);
     }
 }

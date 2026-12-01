@@ -92,44 +92,29 @@
 
     <SampleImportGuideTarget Destination="surveys" Label="Find your existing sample survey" RequestVersion="_importGuideRequest" Ready="@(!_loading)"
                              Instruction="Find your survey below, then select Import beside it. Set the survey-date range; results update automatically after a short pause. Then narrow the results by property if needed.">
-    <section class="filter-panel search-panel" aria-labelledby="sample-search-heading">
+    <section class="filter-panel" aria-labelledby="sample-search-heading">
         <div class="filter-heading">
-            <div>
-                <h2 id="sample-search-heading">Search</h2>
-                <p>Results update automatically after you finish entering valid dates.</p>
-            </div>
-        </div>
-
-        <div class="search-grid">
-            <div class="filter-field" @oninput="@(args => DateInputAsync(args, true))">
-                <label for="sample-start-date">From</label>
-                <DxDateEdit Id="sample-start-date" @bind-Date="_startDate" @bind-Date:after="@(() => DateChangedAsync(true))" DisplayFormat="dd/MM/yyyy" Format="dd/MM/yyyy" />
-            </div>
-            <div class="filter-field" @oninput="@(args => DateInputAsync(args, false))">
-                <label for="sample-end-date">To</label>
-                <DxDateEdit Id="sample-end-date" @bind-Date="_endDate" @bind-Date:after="@(() => DateChangedAsync(false))" DisplayFormat="dd/MM/yyyy" Format="dd/MM/yyyy" />
-            </div>
-        </div>
-        @if (_dateValidationMessage is not null)
-        {
-            <p role="status">@_dateValidationMessage</p>
-        }
-    </section>
-
-    </SampleImportGuideTarget>
-
-    <section class="filter-panel live-filter-panel" aria-labelledby="sample-filter-heading">
-        <div class="filter-heading">
-            <div>
-                <h2 id="sample-filter-heading">Filter results</h2>
-                <p>Narrow the loaded surveys instantly without running another database search.</p>
-            </div>
+            <h2 id="sample-search-heading">Search and filters</h2>
             <div class="filter-actions">
                 <DxButton Text="Clear filters" RenderStyle="ButtonRenderStyle.Secondary" Click="ClearResultFiltersAsync" Enabled="@(!_loading)" />
             </div>
         </div>
 
         <div class="filter-grid">
+            <div class="filter-field" @oninput="@(args => DateInputAsync(args, true))">
+                <label for="sample-start-date">From</label>
+                <DxDateEdit Id="sample-start-date" @bind-Date="_startDate" @bind-Date:after="@(() => DateChangedAsync(true))" DisplayFormat="dd/MM/yyyy" Format="dd/MM/yyyy" />
+            </div>
+            <div class="filter-field" @oninput="@(args => DateInputAsync(args, false))">
+                <label for="sample-end-date">To</label>
+                <div class="date-input">
+                    <DxDateEdit Id="sample-end-date" CssClass="date-control" @bind-Date="_endDate" @bind-Date:after="@(() => DateChangedAsync(false))" DisplayFormat="dd/MM/yyyy" Format="dd/MM/yyyy" />
+                    @if (EndDateIsPast)
+                    {
+                        <span class="oi oi-warning date-warning" role="img" tabindex="0" aria-label="The To date is before today. Newer surveys are excluded." title="The To date is before today. Newer surveys are excluded."></span>
+                    }
+                </div>
+            </div>
             <div class="filter-field property-filter">
                 <label for="sample-property">Property</label>
                 <DxTextBox Id="sample-property" @bind-Text="_propertySearch" @bind-Text:after="SaveFiltersAsync"
@@ -165,7 +150,12 @@
                             NullText="All lab tests" AllowUserInput="false" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
             </div>
         </div>
+        @if (_dateValidationMessage is not null)
+        {
+            <p role="status">@_dateValidationMessage</p>
+        }
     </section>
+    </SampleImportGuideTarget>
 
     @if (_loading)
     {
@@ -195,12 +185,14 @@
         }
         else
         {
-            <div class="desktop-results">
+            <div class="desktop-results" @onpointermove="ReturnHighlightPointerEvent" @onpointerdown="ReturnHighlightPointerEvent" @onkeydown="ReturnHighlightKeyboardEvent">
+                <ResponsiveGrid Expanded="FitSampleGridColumns">
                 <DxGrid @ref="_grid" Data="@FilteredSurveys" PageSize="20" ShowAllRows="false" TextWrapEnabled="false"
-                        HighlightRowOnHover="true" ColumnResizeMode="GridColumnResizeMode.NextColumn" CssClass="sample-grid">
+                        HighlightRowOnHover="true" KeyFieldName="SurveyId" CustomizeElement="CustomizeSurveyRow" ColumnResizeMode="GridColumnResizeMode.NextColumn" CssClass="sample-grid">
                     <Columns>
                         @* Keep row actions visible while the survey details scroll horizontally. *@
-                        <DxGridDataColumn Caption="Actions" Width="185px" AllowSort="false" FixedPosition="GridColumnFixedPosition.Left">
+                        @* Minimum widths prevent a narrow/hidden grid from retaining compressed columns after expansion. *@
+                        <DxGridDataColumn Caption="Actions" Width="185px" MinWidth="185" AllowSort="false" FixedPosition="GridColumnFixedPosition.Left">
                             <CellDisplayTemplate Context="cell">
                                 @{ var survey = (SampleSurveySummaryDto)cell.DataItem; }
                                 <div class="mg-grid-actions" role="group" aria-label="Survey actions">
@@ -235,17 +227,19 @@
                                 </div>
                             </CellDisplayTemplate>
                         </DxGridDataColumn>
-                        <DxGridDataColumn FieldName="@nameof(SampleSurveySummaryDto.SurveyDate)" Caption="Date" Width="110px" DisplayFormat="dd/MM/yyyy" />
+                        <DxGridDataColumn FieldName="@nameof(SampleSurveySummaryDto.SurveyDate)" Caption="Date" Width="110px" MinWidth="110" DisplayFormat="dd/MM/yyyy" />
                         <DxGridDataColumn FieldName="@nameof(SampleSurveySummaryDto.PropertyName)" Caption="Property" MinWidth="180" />
-                        <DxGridDataColumn Caption="Type" Width="125px" AllowSort="false">
+                        <DxGridDataColumn Caption="Type" Width="125px" MinWidth="125" AllowSort="false">
                             <CellDisplayTemplate Context="cell"><SampleTypeBadges Survey="@((SampleSurveySummaryDto)cell.DataItem)" /></CellDisplayTemplate>
                         </DxGridDataColumn>
-                        <DxGridDataColumn Caption="Sample type" Width="210px" AllowSort="false">
+                        <DxGridDataColumn Caption="Sample type" Width="210px" MinWidth="210" AllowSort="false">
                             <CellDisplayTemplate Context="cell"><SampleMaterialBadges Survey="@((SampleSurveySummaryDto)cell.DataItem)" /></CellDisplayTemplate>
                         </DxGridDataColumn>
-                        <DxGridDataColumn FieldName="@nameof(SampleSurveySummaryDto.CropNames)" Caption="Crop" Width="165px" />
-                        <DxGridDataColumn FieldName="@nameof(SampleSurveySummaryDto.AgronomistName)" Caption="Agronomist" Width="170px" />
-                        <DxGridDataColumn FieldName="@nameof(SampleSurveySummaryDto.SampleCount)" Caption="Samples" Width="72px" />
+                        <DxGridDataColumn FieldName="@nameof(SampleSurveySummaryDto.CropNames)" Caption="Crop" Width="165px" MinWidth="165" />
+                        <DxGridDataColumn FieldName="@nameof(SampleSurveySummaryDto.AgronomistName)" Caption="Agronomist" Width="170px" MinWidth="170" />
+                        <DxGridDataColumn FieldName="@nameof(SampleSurveySummaryDto.TotalSampleCount)" Caption="Samples" Width="80px" MinWidth="80">
+                            <CellDisplayTemplate Context="cell">@SampleCount((SampleSurveySummaryDto)cell.DataItem)</CellDisplayTemplate>
+                        </DxGridDataColumn>
                         <DxGridDataColumn Caption="Chemistry" MinWidth="170" Visible="false">
                             <CellDisplayTemplate Context="cell">
                                 @{
@@ -271,16 +265,17 @@
                                 </div>
                             </CellDisplayTemplate>
                         </DxGridDataColumn>
-                        <DxGridDataColumn FieldName="@nameof(SampleSurveySummaryDto.NutritionSampleCount)" Caption="Chemistry samples" Width="125px" Visible="false" />
+                        <DxGridDataColumn FieldName="@nameof(SampleSurveySummaryDto.NutritionSampleCount)" Caption="Chemistry samples" Width="125px" MinWidth="125" Visible="false" />
                     </Columns>
                 </DxGrid>
+                </ResponsiveGrid>
             </div>
 
-            <div class="mobile-results">
+            <div class="mobile-results" @onpointermove="ReturnHighlightPointerEvent" @onpointerdown="ReturnHighlightPointerEvent" @onkeydown="ReturnHighlightKeyboardEvent">
                 @foreach (var survey in FilteredSurveys)
                 {
-                    <article class="survey-card">
-                        <div class="survey-card-heading"><div><strong>@survey.PropertyName</strong><span>@survey.SurveyDate.ToString("dd MMM yyyy") · @survey.SampleCount samples</span></div><SampleTypeBadges Survey="survey" /></div>
+                    <article class="survey-card @(survey.SurveyId == _highlightedSurveyId ? "returned-survey" : null)" data-survey-id="@survey.SurveyId" tabindex="-1">
+                        <div class="survey-card-heading"><div><strong>@survey.PropertyName</strong><span>@survey.SurveyDate.ToString("dd MMM yyyy") · @SampleCount(survey) samples</span></div><SampleTypeBadges Survey="survey" /></div>
                         <dl>
                             <div><dt>Sample type</dt><dd><SampleMaterialBadges Survey="survey" /></dd></div>
                             <div><dt>Crop</dt><dd>@survey.CropNames</dd></div>
@@ -323,6 +318,10 @@
 
     [SupplyParameterFromQuery(Name = "propertyId")]
     public int? RequestedPropertyId { get; set; }
+    [SupplyParameterFromQuery(Name = "surveyId")] public int? RequestedSurveyId { get; set; }
+    [SupplyParameterFromQuery(Name = "surveyDate")] public DateTime? RequestedSurveyDate { get; set; }
+    private int? _revealedSurveyId;
+    private int? _highlightedSurveyId;
 
     private int _importGuideRequest;
     private const string FilterCookieName = "metagrow.samples.filters";
@@ -370,6 +369,15 @@
     private IReadOnlyList<string> WorkflowOptions => _surveys.SelectMany(item => new[] { item.MetagenWorkflowName, item.NutritionWorkflowName }).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item!).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(item => item).ToList();
     private IReadOnlyList<SampleSurveySummaryDto> FilteredSurveys => SampleSurveyFilter.Apply(_surveys, _propertySearch, _agronomistId, _category, _workflow, _labId, _testTypeId).Where(survey => RequestedPropertyId is null || survey.PropertyId == RequestedPropertyId).ToList();
     private string ResultSummary => FilteredSurveys.Count == _surveys.Count ? $"{_surveys.Count} survey{(_surveys.Count == 1 ? string.Empty : "s")}" : $"{FilteredSurveys.Count} of {_surveys.Count} surveys";
+    // The current date owns the warning: an old text buffer must not override a newer calendar selection.
+    private bool EndDateIsPast => (_endDateInput is null || ParseSearchDate(_endDateInput, null).HasValue)
+        && _endDate?.Date < DateTime.Today;
+    // Remove high-frequency pointer handlers once the arrival highlight has been dismissed.
+    private EventCallback<PointerEventArgs> ReturnHighlightPointerEvent => _highlightedSurveyId.HasValue
+        ? EventCallback.Factory.Create<PointerEventArgs>(this, ClearReturnHighlight) : default;
+    private EventCallback<KeyboardEventArgs> ReturnHighlightKeyboardEvent => _highlightedSurveyId.HasValue
+        ? EventCallback.Factory.Create<KeyboardEventArgs>(this, ClearReturnHighlight) : default;
+    private void ClearReturnHighlight() => _highlightedSurveyId = null;
 
     protected override void OnInitialized()
     {
@@ -378,7 +386,22 @@
     }
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return;
+        if (!firstRender)
+        {
+            if (!_loading && _highlightedSurveyId is { } surveyId && _revealedSurveyId != surveyId
+                && FilteredSurveys.FirstOrDefault(survey => survey.SurveyId == surveyId) is { } selected)
+            {
+                _revealedSurveyId = surveyId;
+                // Reveal the correct page without enabling the grid's much brighter focused-row selection.
+                if (_grid is not null)
+                {
+                    await _grid.MakeDataItemVisibleAsync(selected);
+                }
+                await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./scripts/sample-survey-navigation.js");
+                await module.InvokeVoidAsync("revealSurvey", surveyId);
+            }
+            return;
+        }
         var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
         _canMoveStatuses = authenticationState.User.IsInRole(MetaGrowRoles.Admin) ||
             authenticationState.User.IsInRole(MetaGrowRoles.AgricultureManager) ||
@@ -390,22 +413,29 @@
             authenticationState.User.IsInRole(MetaGrowRoles.AgricultureManager);
         await RestoreFiltersAsync();
         ApplyLinkedPropertyFilter();
+        ApplyReturnSurveyDates();
+        await PersistFiltersAsync();
         _linkedFiltersReady = true;
         await Task.WhenAll(LoadSurveysAsync(), LoadDeletionRequestsAsync());
         await InvokeAsync(StateHasChanged);
     }
 
     private bool _linkedFiltersReady;
-    private (int? Id, string? Name) _lastLinkedProperty;
+    private (int? Id, string? Name, int? Survey, DateTime? Date) _lastLinkedProperty;
 
     protected override async Task OnParametersSetAsync()
     {
-        var linkedProperty = (RequestedPropertyId, RequestedProperty);
+        var linkedProperty = (RequestedPropertyId, RequestedProperty, RequestedSurveyId, RequestedSurveyDate);
         if (_lastLinkedProperty == linkedProperty) return;
         _lastLinkedProperty = linkedProperty;
+        // A return link identifies the arrival row, rather than permanently selecting that row.
+        _highlightedSurveyId = RequestedSurveyId;
         if (!_linkedFiltersReady) return;
-        ApplyFilters(SampleSurveyFilterPreferences.CreateDefault(_today));
+        await RestoreFiltersAsync();
         ApplyLinkedPropertyFilter();
+        ApplyReturnSurveyDates();
+        await PersistFiltersAsync();
+        _revealedSurveyId = null;
         await LoadSurveysAsync();
     }
 
@@ -442,6 +472,14 @@
                     .Where(SampleSurveyFilter.IsVisibleOnFinder)
                     .ToList();
                 _errorMessage = surveys is null ? TgsApi.ErrorMessage ?? "The Sample surveys could not be loaded from the TGS API." : null;
+                // A saved property/status filter must not hide the survey explicitly requested by the back button.
+                if (_highlightedSurveyId is { } requested && _revealedSurveyId != requested
+                    && _surveys.Any(survey => survey.SurveyId == requested) && !FilteredSurveys.Any(survey => survey.SurveyId == requested))
+                {
+                    _propertySearch = _category = _workflow = null;
+                    _agronomistId = _labId = _testTypeId = null;
+                    await PersistFiltersAsync();
+                }
                 if (surveys is not null) _loadedDateRange = (startDate, endDate);
             }
             finally { _loading = false; }
@@ -480,10 +518,23 @@
 
     private Task DateInputAsync(ChangeEventArgs args, bool start)
     {
+        ClearReturnHighlight();
         // DateEdit commits typed values on blur. Observe input too so a complete date
         // can trigger a search while the user remains in the editor.
-        if (start) _startDateInput = args.Value?.ToString() ?? string.Empty;
-        else _endDateInput = args.Value?.ToString() ?? string.Empty;
+        var input = args.Value?.ToString() ?? string.Empty;
+        var date = ParseSearchDate(input, null);
+        // Sync complete typed values before blur so the displayed date, warning and search use the same date.
+        // Incomplete text leaves the bound value alone, preserving the mask's in-progress input.
+        if (start)
+        {
+            _startDateInput = input;
+            if (date.HasValue) _startDate = date;
+        }
+        else
+        {
+            _endDateInput = input;
+            if (date.HasValue) _endDate = date;
+        }
         return ScheduleDateSearchAsync();
     }
 
@@ -640,23 +691,49 @@
     }
     private async Task ClearResultFiltersAsync()
     {
-        _propertySearch = null;
-        _agronomistId = null;
-        _category = null;
-        _workflow = null;
-        _labId = null;
-        _testTypeId = null;
+        // Reuse the standard three-month window ending today, and cancel any pending typed-date search.
+        ApplyFilters(SampleSurveyFilterPreferences.CreateDefault(DateTime.Today));
         await SaveFiltersAsync();
+        if (_errorMessage is not null || _loadedDateRange != (_appliedStartDate, _appliedEndDate))
+            await LoadSurveysAsync();
     }
-    // Saved filters are still written to the cookie, but they are no longer restored:
-    // a stale end date made the dashboard look empty on the next visit.
-    private Task RestoreFiltersAsync()
+    // Restore the complete finder state; a past end date is called out beside the date editor.
+    private async Task RestoreFiltersAsync()
     {
         ApplyFilters(SampleSurveyFilterPreferences.CreateDefault(_today));
-        return Task.CompletedTask;
+        var saved = await JS.InvokeAsync<string?>("metaGrowFilterPreferences.get", FilterCookieName);
+        try
+        {
+            if (saved is not null && JsonSerializer.Deserialize<SampleSurveyFilterPreferences>(saved) is { } filters
+                && filters.HasValidDateRange) ApplyFilters(filters);
+        }
+        catch (JsonException) { /* An obsolete cookie falls back to the usual date range. */ }
+    }
+    private void ApplyReturnSurveyDates()
+    {
+        // An ID-only link must not replace the user's saved range with an all-history search.
+        if (RequestedSurveyId is null || RequestedSurveyDate is not { } surveyDate || surveyDate == default) return;
+        var date = surveyDate.Date;
+        if (date < _appliedStartDate) _startDate = _appliedStartDate = date;
+        if (date > _appliedEndDate) _endDate = _appliedEndDate = date;
+    }
+    private void CustomizeSurveyRow(GridCustomizeElementEventArgs args)
+    {
+        if (args.ElementType != GridElementType.DataRow || args.Grid.GetDataItem(args.VisibleIndex) is not SampleSurveySummaryDto survey) return;
+        args.Attributes["data-survey-id"] = survey.SurveyId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        // Keep return navigation focusable without applying DevExpress's filled focused-row style.
+        args.Attributes["tabindex"] = "-1";
+        if (survey.SurveyId == _highlightedSurveyId) args.CssClass = "returned-survey";
     }
     private async Task SaveFiltersAsync()
     {
+        // Searching/filtering is a new interaction, so a previous return URL must not keep a row selected.
+        ClearReturnHighlight();
+        await PersistFiltersAsync();
+    }
+    private async Task PersistFiltersAsync()
+    {
+        // Return links can widen dates or clear a hiding filter. Save the visible state without dismissing arrival highlighting.
         var filters = new SampleSurveyFilterPreferences(_appliedStartDate.Date, _appliedEndDate.Date, _propertySearch, _agronomistId, _category, _workflow, _labId, _testTypeId);
         await JS.InvokeVoidAsync("metaGrowFilterPreferences.set", FilterCookieName, JsonSerializer.Serialize(filters));
     }
@@ -668,6 +745,14 @@
         _startDate = _appliedStartDate = filters.StartDate.Date; _endDate = _appliedEndDate = filters.EndDate.Date; _propertySearch = filters.PropertySearch; _agronomistId = filters.AgronomistId; _category = string.Equals(filters.Category, SampleSurveyFilter.NutritionCategory, StringComparison.OrdinalIgnoreCase) ? SampleSurveyFilter.ChemistryCategory : filters.Category; _workflow = filters.Workflow; _labId = filters.LabId; _testTypeId = filters.TestTypeId;
     }
     private void ShowColumnChooser() => _grid?.ShowColumnChooser();
+    private void FitSampleGridColumns()
+    {
+        // Reflow presentation after expansion without reloading surveys or resetting their filters.
+        if (!_loading) _grid?.AutoFitColumnWidths();
+    }
+    // The summary total includes every imported material (soil and tissue together), regardless
+    // of block matching. Older API responses can still display their collected-sample count.
+    private static int SampleCount(SampleSurveySummaryDto survey) => survey.TotalSampleCount ?? survey.SampleCount;
     private static LaneAction? NextAction(SampleSurveySummaryDto survey, SampleSurveyCategory category)
     {
         var hasSamples = category == SampleSurveyCategory.Metagen ? survey.HasMetagenSamples : survey.HasNutritionSamples;

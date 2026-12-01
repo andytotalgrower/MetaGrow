@@ -1,26 +1,27 @@
 @using MetaGrow.Shared.Models
-@using System.Text.Json
 @using MetaGrow.Web.Services
 @inject SoilReportSectionPreferenceApiClient _preferences
 @inject IToastNotificationService _toasts
 
 <DxButton IconCssClass="oi oi-list" aria-label="Report sections" title="Report sections — personal preferences for this template" RenderStyle="ButtonRenderStyle.Secondary" Click="Open" Enabled="Enabled" />
-<DxPopup @bind-Visible="_visible" HeaderText="Your report sections" Width="540px" MaxWidth="calc(100vw - 2rem)" MaxHeight="calc(100dvh - 2rem)" Scrollable="true" ShowFooter="true" CloseOnOutsideClick="false" CloseOnEscape="@(!_busy)" ShowCloseButton="@(!_busy)">
+<DxPopup Visible="_visible" VisibleChanged="ChangeVisibility" HeaderText="Your report sections" Width="540px" MaxWidth="calc(100vw - 2rem)" MaxHeight="calc(100dvh - 2rem)" Scrollable="true" ShowFooter="true" CloseOnOutsideClick="false" CloseOnEscape="@(!_busy)" ShowCloseButton="@(!_busy)">
     <BodyContentTemplate>
         <div class="section-picker" aria-busy="@(_busy ? "true" : "false")">
-            <p>Personal preferences for <strong>@TemplateName</strong>. Saved choices apply to on-screen reports and print/PDF for this soil template.</p>
+            <p>Changes apply immediately to this report and print/PDF. Save preferences to use these choices for future <strong>@TemplateName</strong> reports.</p>
             <p>Sections appear when the report contains the relevant data. Soil and tissue selections remain part of the reviewed report.</p>
             @foreach (var section in SoilReportSectionPreference.Sections)
             {
-                <DxCheckBox CheckType="CheckType.Switch" Checked="_draft.Includes(section.Key)" CheckedChanged="@((bool include) => _draft.SetIncluded(section.Key, include))" Enabled="@(!_busy)">@section.Label</DxCheckBox>
+                <DxCheckBox CheckType="CheckType.Switch" Checked="_draft.Includes(section.Key)" CheckedChanged="@((bool include) => ChangeSection(section.Key, include))" Enabled="@(!_busy)">@section.Label</DxCheckBox>
             }
             @if (_busy) { <div role="status"><DxWaitIndicator Visible="true" /> Saving report sections…</div> }
         </div>
     </BodyContentTemplate>
     <FooterContentTemplate>
-        <DxButton Text="Use template defaults" RenderStyle="ButtonRenderStyle.Secondary" Click="Reset" Enabled="@(!_busy)" />
-        <DxButton Text="Cancel" RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => _visible = false)" Enabled="@(!_busy)" />
-        <DxButton Text="Save preferences" Click="Save" Enabled="@(!_busy && _draft.IsValid)" />
+        <div class="section-picker-footer">
+            <DxButton Text="Use template defaults" RenderStyle="ButtonRenderStyle.Secondary" Click="Reset" Enabled="@(!_busy)" />
+            <DxButton Text="Cancel" RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => ChangeVisibility(false))" Enabled="@(!_busy)" />
+            <DxButton Text="Save preferences" Click="Save" Enabled="@(!_busy && _draft.IsValid)" />
+        </div>
     </FooterContentTemplate>
 </DxPopup>
 
@@ -32,6 +33,7 @@
     [Parameter] public EventCallback<SoilReportSectionPreference> ValueChanged { get; set; }
     private bool _visible, _busy;
     private SoilReportSectionPreference _draft = new();
+    private SoilReportSectionPreference? _original;
     // Removing the override follows later manager changes too, rather than saving a copy of today's defaults.
     private async Task Reset()
     {
@@ -40,6 +42,7 @@
         {
             await _preferences.ResetAsync(TemplateId);
             await ValueChanged.InvokeAsync(await _preferences.GetAsync(TemplateId));
+            _original = null;
             _visible = false;
             _toasts.ShowToast(new ToastOptions { ProviderName = "SoilReportMessages", Title = "Using template defaults", RenderStyle = ToastRenderStyle.Success });
         }
@@ -51,17 +54,37 @@
     }
     private void Open()
     {
-        // Cancel must leave both the saved preference and the current report unchanged.
-        _draft = JsonSerializer.Deserialize<SoilReportSectionPreference>(JsonSerializer.Serialize(Value))!;
+        // Keep an independent snapshot so every dismissal path can undo the live preview.
+        _original = Copy(Value);
+        _draft = Copy(Value);
         _visible = true;
     }
+    private async Task ChangeSection(SoilReportSection section, bool include)
+    {
+        _draft.SetIncluded(section, include);
+        // Notify the loaded report on each switch change without saving a preference or revision.
+        await ValueChanged.InvokeAsync(Copy(_draft));
+    }
+    private async Task ChangeVisibility(bool visible)
+    {
+        _visible = visible;
+        if (!visible && _original is { } original)
+        {
+            // Cancel, Escape and the close icon all discard unsaved presentation changes.
+            _original = null;
+            await ValueChanged.InvokeAsync(original);
+        }
+    }
+    private static SoilReportSectionPreference Copy(SoilReportSectionPreference preference) =>
+        new() { HiddenSections = [.. preference.HiddenSections] };
     private async Task Save()
     {
         _busy = true;
         try
         {
             await _preferences.SaveAsync(TemplateId, _draft);
-            await ValueChanged.InvokeAsync(_draft);
+            await ValueChanged.InvokeAsync(Copy(_draft));
+            _original = null;
             _visible = false;
             _toasts.ShowToast(new ToastOptions { ProviderName = "SoilReportMessages", Title = "Report sections saved", Text = "Your preferences apply to this soil template.", RenderStyle = ToastRenderStyle.Success });
         }

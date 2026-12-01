@@ -1,6 +1,6 @@
 const pulses = new WeakMap();
 
-export function reveal(element) {
+export function reveal(element, pulseEnabled = true) {
     if (!element?.isConnected) return;
 
     element.focus({ preventScroll: true });
@@ -8,7 +8,8 @@ export function reveal(element) {
 
     pulses.get(element)?.cancel();
     pulses.delete(element);
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    // Ordinary list navigation can reuse focus/scroll without the import guide's attention pulse.
+    if (!pulseEnabled || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const pulse = element.animate([
         { boxShadow: "0 0 0 3px rgba(0, 124, 186, 0)" },

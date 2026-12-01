@@ -1,0 +1,2 @@
+/* The wrapper participates in the page's normal fluid layout without imposing another width. */
+.grid-container { width:100%; min-width:0; }

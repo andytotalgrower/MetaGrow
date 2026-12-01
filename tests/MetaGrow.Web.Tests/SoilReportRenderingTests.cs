@@ -82,15 +82,15 @@ public sealed class SoilReportRenderingTests
         var html = await Render(report);
         var tables = Regex.Matches(html, "<table class=\"results\".*?</table>", RegexOptions.Singleline)
             .Select(match => match.Value).Where(table => table.Contains("Tissue Nutrients")).ToList();
-        Assert.Equal(2, tables.Count); // Existing four-block soil groups, with tissue appended to each.
+        Assert.Single(tables); // All soil blocks and their tissue samples stay in the same screen table.
         Assert.Contains("Dynamic measure 25", tables[0]);
         Assert.True(tables[0].IndexOf("Dynamic measure 25", StringComparison.Ordinal) < tables[0].IndexOf("Tissue Nutrients", StringComparison.Ordinal));
-        Assert.Contains("Mango", tables[1]); Assert.Contains("No tissue result", tables[1]);
+        Assert.Contains("Mango", tables[0]); Assert.Contains("No tissue result", tables[0]);
         Assert.DoesNotContain("tissue-sheet", html);
         Assert.Contains("5 tissue samples reported", html); Assert.DoesNotContain("Tissue-only block", html);
         Assert.Contains("Soil And Tissue", html);
-        Assert.Contains("status-low", tables[1]); Assert.Contains("status-high", tables[0]); Assert.Contains("status-range", tables[0]);
-        Assert.Contains("status-unrated", tables[0]); Assert.Contains("status-missing", tables[1]);
+        Assert.Contains("status-low", tables[0]); Assert.Contains("status-high", tables[0]); Assert.Contains("status-range", tables[0]);
+        Assert.Contains("status-unrated", tables[0]); Assert.Contains("status-missing", tables[0]);
         Assert.DoesNotContain("Unreported boron ppm", html); // All zero/null, even with ShowIfZero configured.
         Assert.Contains("Silicon ppm 0.0", tables[0]); // A mixed row keeps its measured zero.
         Assert.Equal(5, Regex.Matches(html, "class=\"detail-tissue\"").Count);
@@ -445,25 +445,22 @@ public sealed class SoilReportRenderingTests
         Assert.Contains("Dynamic measure 25", html);
         Assert.Contains("Block 9", html);
         Assert.Contains("status-low", html); Assert.Contains("status-high", html);
-        Assert.Equal(6, Regex.Matches(html, ">Block Results</h2>").Count); // Three block groups × two compact measure groups.
-        // Every requirements page precedes every balancing page, including the last block group.
+        Assert.Single(Regex.Matches(html, ">Block Results</h2>"));
+        // Each screen section is one table, with every block and measure; print pagination is separate.
         var requirements = Regex.Matches(html, ">Theoretical Elemental Requirements</h2>");
         var balancing = Regex.Matches(html, ">Soil Balance Recommendations</h2>");
-        Assert.Equal(4, requirements.Count); // Six + three blocks, with the same 24 + one measure rows.
-        Assert.Equal(2, balancing.Count);
+        Assert.Single(requirements);
+        Assert.Single(balancing);
         Assert.True(requirements[^1].Index < balancing[0].Index);
-        // Both amount tables retain every block across the new six-column boundary and continuation pages.
+        // Wide reports scroll horizontally instead of repeating the same table on another card.
         foreach (var kind in new[] { "requirements", "balancing" })
         {
             var tables = Regex.Matches(html, $"<table class=\"block-amounts {kind}-table\".*?</table>", RegexOptions.Singleline);
-            var firstHead = Regex.Match(tables[0].Value, "<thead[^>]*>.*?</thead>", RegexOptions.Singleline).Value;
-            var lastHead = Regex.Match(tables[^1].Value, "<thead[^>]*>.*?</thead>", RegexOptions.Singleline).Value;
-            Assert.Equal(7, Regex.Matches(firstHead, "<th[ >]").Count); // Label plus six blocks.
-            Assert.Contains("Block 6", firstHead);
-            Assert.DoesNotContain("Block 7", firstHead);
-            Assert.Equal(4, Regex.Matches(lastHead, "<th[ >]").Count); // Label plus remaining three blocks.
-            Assert.Contains("Block 7", lastHead);
-            Assert.Contains("Block 9", lastHead);
+            var table = Assert.Single(tables);
+            var heading = Regex.Match(table.Value, "<thead[^>]*>.*?</thead>", RegexOptions.Singleline).Value;
+            Assert.Equal(10, Regex.Matches(heading, "<th[ >]").Count); // Label plus all nine blocks.
+            Assert.Contains("Block 1", heading);
+            Assert.Contains("Block 9", heading);
         }
         // The repeated laboratory footnote is removed; the actual report disclaimer remains online and in print rules.
         Assert.DoesNotContain("Example laboratory", html);
@@ -597,6 +594,7 @@ public sealed class SoilReportRenderingTests
         var html = await Render(report, true);
         var resultHead = Regex.Match(html, "<table class=\"results\".*?</thead>", RegexOptions.Singleline).Value;
         Assert.Contains("block-heading", resultHead);
+        Assert.Contains("--results-row-padding:", resultHead);
         Assert.DoesNotContain("12341", resultHead);
         Assert.DoesNotContain("Sugarcane", resultHead);
         var resultPage = Regex.Matches(html, "<section class=\"soil-sheet\"[^>]*>.*?</section>", RegexOptions.Singleline)
@@ -606,11 +604,54 @@ public sealed class SoilReportRenderingTests
         Assert.True(Regex.Matches(resultHead, "class=\"block-heading\"").Count > 4);
         var requiredHead = Regex.Match(html, "<table class=\"block-amounts requirements-table\".*?</thead>", RegexOptions.Singleline).Value;
         Assert.True(Regex.Matches(requiredHead, "class=\"block-heading\"").Count > 6);
+        // Small recommendation rates let all nine blocks share a printed page, with a
+        // colgroup keeping the heading and rate columns aligned.
+        var balancingHead = Regex.Match(html, "<table class=\"block-amounts balancing-table\".*?</thead>", RegexOptions.Singleline).Value;
+        Assert.Equal(9, Regex.Matches(balancingHead, "class=\"block-heading\"").Count);
+        Assert.Matches("<colgroup(?:\\s|>)", balancingHead);
         Assert.Equal(before, JsonSerializer.Serialize(report));
         await ExportPreview(html, "soil-report-compact-print.html");
         // Mixed crops retain the exact crop beside each rotated block name.
         report.Blocks[1].Crop = "Avocado (Hass)";
         Assert.Contains("Avocado (Hass)", await Render(report, true));
+        Assert.DoesNotContain("--results-row-padding:", await Render(report));
+    }
+
+    [Theory]
+    [InlineData(29, 5)]
+    [InlineData(31, 1)]
+    [InlineData(37, 1)]
+    public async Task Screen_results_keep_every_measurement_and_block_in_one_table(int measureCount, int blockCount)
+    {
+        var report = Example();
+        report.Measures = Enumerable.Range(1, measureCount).Select(index => new SoilReportMeasure
+        {
+            Key = "M" + index, Label = "Measurement " + index, Section = "Group " + index / 10,
+            NumberFormat = "#,##0.0", SectionColour = "#639f43"
+        }).ToList();
+        report.Blocks = report.Blocks.Take(blockCount).ToList();
+        foreach (var block in report.Blocks)
+        {
+            // Exercise the vertical heading height budget with realistic names, not just "Block 1".
+            block.Name = "F5048A B 3 6 / " + block.LabSoilId;
+            block.Crop = "Sugarcane";
+            block.Values = report.Measures.ToDictionary(measure => measure.Key,
+                measure => new SoilReportValue { Value = 42.3, Minimum = 20, Target = 50, Maximum = 100 });
+        }
+        var before = JsonSerializer.Serialize(report);
+        var sections = new SoilReportSectionPreference { HiddenSections = Enum.GetValues<SoilReportSection>()
+            .Where(section => section != SoilReportSection.BlockResults).ToList() };
+        var html = await Render(report, sections: sections);
+        var table = Assert.Single(Regex.Matches(html, "<table class=\"results\".*?</table>", RegexOptions.Singleline)).Value;
+        Assert.Single(Regex.Matches(html, ">Block Results</h2>"));
+        Assert.Equal(blockCount, Regex.Matches(table, "class=\"block-heading\"").Count);
+        foreach (var measure in report.Measures) Assert.Contains($">{measure.Label}</th>", table);
+        Assert.Contains("Crop: Sugarcane", html);
+        Assert.DoesNotContain("Sugarcane</small>", table);
+        Assert.DoesNotContain("12341</small>", table);
+        Assert.Contains("12341", table); // The sample identity remains available in its heading tooltip.
+        Assert.Equal(before, JsonSerializer.Serialize(report));
+        await ExportPreview(html, $"soil-report-screen-{measureCount}.html");
     }
 
     private static async Task<string> Render(SoilReportDocument document, bool print = false, SoilReportSectionPreference? sections = null)
@@ -623,6 +664,72 @@ public sealed class SoilReportRenderingTests
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         return await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<SoilReportContent>(ParameterView.FromDictionary(
             new Dictionary<string, object?> { ["Document"] = document, ["BrandKey"] = ReportBranding.TotalGrowerServicesKey, ["PrintLayout"] = print, ["Sections"] = sections }))).ToHtmlString());
+    }
+
+    [Fact]
+    public async Task Section_switches_update_the_loaded_online_and_print_views_and_cancel_restores_them()
+    {
+        var report = Example();
+        report.Measures = report.Measures.Take(1).ToList();
+        var revision = JsonSerializer.Serialize(report);
+        var collection = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime, NoJavaScript>();
+        collection.AddDevExpressBlazor();
+        collection.AddSingleton<NavigationManager, TestNavigation>();
+        // Live preview and cancellation must never call the preference API or change a database.
+        collection.AddSingleton(new SoilReportSectionPreferenceApiClient(null!, null!, null!));
+        await using var services = collection.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            SectionPreviewHost host = null!;
+            var rendered = await renderer.RenderComponentAsync<SectionPreviewHost>(ParameterView.FromDictionary(new Dictionary<string, object?>
+            {
+                [nameof(SectionPreviewHost.Document)] = report,
+                [nameof(SectionPreviewHost.Capture)] = (Action<SectionPreviewHost>)(component => host = component)
+            }));
+            var original = host.Sections;
+            Assert.Equal(2, Regex.Matches(rendered.ToHtmlString(), ">Report Summary</h2>").Count);
+            host.InvokePicker("Open");
+            await (Task)host.InvokePicker("ChangeSection", SoilReportSection.Summary, false)!;
+            Assert.DoesNotContain(">Report Summary</h2>", rendered.ToHtmlString());
+            Assert.Equal(2, Regex.Matches(rendered.ToHtmlString(), ">Status Overview</h2>").Count);
+            Assert.True(original.Includes(SoilReportSection.Summary));
+            await (Task)host.InvokePicker("ChangeSection", SoilReportSection.StatusOverview, false)!;
+            Assert.DoesNotContain(">Status Overview</h2>", rendered.ToHtmlString());
+            await (Task)host.InvokePicker("ChangeVisibility", false)!;
+            Assert.Equal(2, Regex.Matches(rendered.ToHtmlString(), ">Report Summary</h2>").Count);
+            Assert.Equal(2, Regex.Matches(rendered.ToHtmlString(), ">Status Overview</h2>").Count);
+            Assert.Equal(revision, JsonSerializer.Serialize(report));
+        });
+    }
+
+    public sealed class SectionPreviewHost : ComponentBase
+    {
+        private SoilReportSectionPicker _picker = null!;
+        private SoilReportSectionPreference _sections = new()
+        {
+            HiddenSections = Enum.GetValues<SoilReportSection>().Except([SoilReportSection.Summary, SoilReportSection.StatusOverview]).ToList()
+        };
+        [Parameter] public SoilReportDocument Document { get; set; } = default!;
+        [Parameter] public Action<SectionPreviewHost> Capture { get; set; } = default!;
+        public SoilReportSectionPreference Sections => _sections;
+        protected override void OnInitialized() => Capture(this);
+        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder)
+        {
+            // Keep the same viewer instance mounted through preference changes, as on the report page.
+            builder.OpenComponent<SoilReportSectionPicker>(0);
+            builder.AddAttribute(1, "Value", _sections);
+            builder.AddAttribute(2, "ValueChanged", EventCallback.Factory.Create<SoilReportSectionPreference>(this, value => { _sections = value; }));
+            builder.AddComponentReferenceCapture(3, component => _picker = (SoilReportSectionPicker)component);
+            builder.CloseComponent();
+            builder.OpenComponent<SoilReportView>(4);
+            builder.AddAttribute(5, "Document", Document);
+            builder.AddAttribute(6, "Sections", _sections);
+            builder.AddAttribute(7, "IncludePrintFooter", false);
+            builder.CloseComponent();
+        }
+        public object? InvokePicker(string method, params object[] arguments) => typeof(SoilReportSectionPicker)
+            .GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(_picker, arguments);
     }
 
     private sealed class NoJavaScript : IJSRuntime
