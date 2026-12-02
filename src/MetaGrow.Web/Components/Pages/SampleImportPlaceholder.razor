@@ -25,7 +25,7 @@
 
     @if (_loading)
     {
-        <div class="import-loading"><DxWaitIndicator Visible="true" /><span>Loading Sample survey...</span></div>
+        <AppLoadingPanel Text="Loading Sample survey..." />
     }
     else if (_editor is null)
     {
@@ -84,7 +84,7 @@
                     <span>@(CanUpload ? "or select it from your device" : "There are no outstanding collected samples for this Sample Type")</span>
                     <DxButton Id="soilCsvSelectButton" Text="@(_uploading ? "Reading CSV..." : "Select CSV")"
                               RenderStyle="ButtonRenderStyle.Primary" Enabled="@(CanUpload && !_uploading && !_committing)" />
-                    @if (_uploading) { <DxWaitIndicator Visible="true" /> }
+                    @if (_uploading) { <AppLoadingPanel Text="Uploading sample data…" /> }
                     <small>CSV only · maximum 20 MB</small>
                 </div>
                 <DxFileInput @ref="_fileInput"
@@ -219,7 +219,7 @@
         <div class="popup-actions">
             <DxButton Text="Close" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_committing)" Click="CloseConfirmation" />
             <DxButton Text="@(_committing ? "Importing..." : "Confirm and import")" RenderStyle="ButtonRenderStyle.Primary" Enabled="@(!_committing)" Click="CommitAsync">
-                @if (_committing) { <DxWaitIndicator Visible="true" /> }
+                @if (_committing) { <AppLoadingPanel Text="Importing sample results…" /> }
             </DxButton>
         </div>
     </FooterContentTemplate>

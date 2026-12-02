@@ -157,6 +157,31 @@ public sealed class SoilReportPrintLayoutTests
         block.Recommendations = [new() { Product = "Lime", Rate = 99 }, new() { Product = "Dolomite", Rate = 99 }];
         Assert.Equal(57.42, SoilReportPrintLayout.Contribution(block, "Calcium"), 2);
         Assert.Equal(9.9, SoilReportPrintLayout.Contribution(block, "Magnesium"), 2);
-        Assert.True(SoilReportPrintLayout.ColumnWidth(report, block, SoilReportSection.BalanceRecommendations) > 11);
+        Assert.Equal(11, SoilReportPrintLayout.ColumnWidth(report, block, SoilReportSection.BalanceRecommendations));
+        // Small fractional amounts fit the minimum column. Larger contributions must still widen
+        // it, even when the individual integer product rates would need less space.
+        block.Recommendations.ForEach(item => item.Rate = 999999);
+        var contributionWidth = SoilReportPrintLayout.ColumnWidth(report, block, SoilReportSection.BalanceRecommendations);
+        block.Recommendations.ForEach(item => item.Product = "Other " + item.Product);
+        Assert.True(contributionWidth > SoilReportPrintLayout.ColumnWidth(report, block, SoilReportSection.BalanceRecommendations));
+    }
+
+    [Theory]
+    [InlineData(SoilReportSection.RequiredAmounts)]
+    [InlineData(SoilReportSection.BalanceRecommendations)]
+    public void Amount_columns_use_the_display_font_without_shrinking_type(SoilReportSection section)
+    {
+        var report = new SoilReportDocument();
+        var block = new SoilReportBlock
+        {
+            Requirements = [new() { Amount = -12345.67 }],
+            Recommendations = [new() { Product = "Lime", Rate = 12345.67, Overridden = true }]
+        };
+        var printWidth = SoilReportPrintLayout.ColumnWidth(report, block, section);
+        var screenWidth = SoilReportPrintLayout.ColumnWidth(report, block, section, SoilReportPrintLayout._amountScreenFontSize);
+        Assert.True(screenWidth > printWidth);
+        // These figures previously consumed more than 20 mm. The shared 7 pt print font and narrower punctuation
+        // leaves space for more blocks while retaining padding and the adjustment marker.
+        Assert.InRange(printWidth, 12, 16);
     }
 }

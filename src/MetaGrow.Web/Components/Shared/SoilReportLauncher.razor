@@ -4,7 +4,7 @@
 @inject IToastNotificationService _toasts
 
 <DxToastProvider Name="SoilLauncherMessages" MaxToastCount="2" HorizontalAlignment="HorizontalAlignment.Right" StickToViewport="true" />
-@if (_checking) { <div role="status"><DxWaitIndicator Visible="true" /> Opening report…</div> }
+@if (_checking) { <AppLoadingPanel Text="Opening report…" /> }
 <DxPopup @bind-Visible="_visible" HeaderText="Select report templates" Width="680px" CloseOnOutsideClick="false">
     <BodyContentTemplate>
         <SoilTemplatePicker @key="_surveyId" SurveyId="_surveyId" ShowHeading="false" ViewRequested="Continue" />

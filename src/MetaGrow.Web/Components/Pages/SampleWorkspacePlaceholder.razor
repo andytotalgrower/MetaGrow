@@ -22,7 +22,7 @@
 <div class="sample-editor-page">
     @if (_loading)
     {
-        <div class="editor-loading"><DxWaitIndicator Visible="true" /><span>Loading Sample survey...</span></div>
+        <AppLoadingPanel Text="Loading Sample survey..." />
     }
     else if (_editor is null)
     {
@@ -271,7 +271,7 @@
 
                 @if (_labResultsLoading)
                 {
-                    <div class="imported-results-state"><DxWaitIndicator Visible="true" /><span>Loading imported results…</span></div>
+                    <AppLoadingPanel Text="Loading imported results…" />
                 }
                 else if (!string.IsNullOrWhiteSpace(_labResultsError))
                 {
@@ -397,7 +397,7 @@
                       Enabled="@(!_keyFindingBusy)" Click="CloseKeyFindingEditor" />
             @if (_keyFindingBusy)
             {
-                <div class="inline-progress"><DxWaitIndicator Visible="true" /><span>Saving key finding…</span></div>
+                <AppLoadingPanel Text="Saving key finding…" />
             }
             <DxButton Text="Save key finding" RenderStyle="ButtonRenderStyle.Primary"
                       Enabled="@(!_keyFindingBusy)" Click="SaveKeyFindingAsync" />
@@ -420,7 +420,7 @@
                       Enabled="@(!_keyFindingBusy)" Click="CloseKeyFindingDelete" />
             @if (_keyFindingBusy)
             {
-                <div class="inline-progress"><DxWaitIndicator Visible="true" /><span>Deleting key finding…</span></div>
+                <AppLoadingPanel Text="Deleting key finding…" />
             }
             <DxButton Text="Delete" RenderStyle="ButtonRenderStyle.Danger"
                       Enabled="@(!_keyFindingBusy)" Click="DeleteKeyFindingAsync" />
@@ -516,7 +516,7 @@
             <DxButton Text="Cancel" RenderStyle="ButtonRenderStyle.Secondary" Click="CloseItemEditor" Enabled="@(!_itemBusy)" />
             @if (_itemBusy)
             {
-                <div class="inline-progress"><DxWaitIndicator Visible="true" /><span>Saving collected sample…</span></div>
+                <AppLoadingPanel Text="Saving collected sample…" />
             }
             <DxButton Text="Save sample" RenderStyle="ButtonRenderStyle.Primary" Click="SaveItemAsync" Enabled="@CanSaveItem" />
         </div>
@@ -529,7 +529,7 @@
     <BodyContentTemplate>
         @if (_deletionBusy && _deletionPreview is null)
         {
-            <div class="editor-loading"><DxWaitIndicator Visible="true" /><span>Running live deletion safety checks…</span></div>
+            <AppLoadingPanel Text="Running live deletion safety checks…" />
         }
         else if (!string.IsNullOrWhiteSpace(_deletionError))
         {
@@ -582,7 +582,7 @@
             <DxButton Text="Cancel" RenderStyle="ButtonRenderStyle.Secondary" Click="CloseDeletionPopup" Enabled="@(!_deletionBusy)" />
             @if (_deletionBusy && _deletionPreview is not null)
             {
-                <div class="inline-progress"><DxWaitIndicator Visible="true" /><span>Submitting request…</span></div>
+                <AppLoadingPanel Text="Submitting request…" />
             }
             <DxButton Text="Request deletion" RenderStyle="ButtonRenderStyle.Danger" Click="RequestDeletionAsync"
                       Enabled="@(!_deletionBusy && _deletionPreview?.CanDelete == true)" />

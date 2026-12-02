@@ -69,10 +69,7 @@
 
     @if (_loading)
     {
-        <div class="loading-state" role="status">
-            <div class="spinner-border spinner-border-sm" aria-hidden="true"></div>
-            <span>Loading multi-crop surveys…</span>
-        </div>
+        <AppLoadingPanel Text="Loading multi-crop surveys…" />
     }
     else if (_errorMessage is not null)
     {

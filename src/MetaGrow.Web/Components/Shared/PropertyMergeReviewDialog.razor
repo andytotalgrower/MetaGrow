@@ -13,7 +13,7 @@
             @if (_loading)
             {
                 <div class="merge-loading">
-                    <DxWaitIndicator Visible="true" />
+                    <AppLoadingPanel Text="Running live merge safety checks..." />
                     <div>
                         <strong>Running live merge safety checks...</strong>
                         <span>Comparing farm fields, linked tables, blocks and unique-key collisions.</span>
@@ -211,7 +211,7 @@
             @if (_working)
             {
                 <div class="merge-action-progress" role="status" aria-live="polite">
-                    <DxWaitIndicator Visible="true" />
+                    <AppLoadingPanel Text="@WorkingMessage" />
                     <span>@WorkingMessage</span>
                 </div>
             }

@@ -56,10 +56,7 @@
 
         @if (_loading)
         {
-            <div class="queue-state" role="status">
-                <DxWaitIndicator Visible="true" />
-                <span>Loading incomplete surveys...</span>
-            </div>
+            <AppLoadingPanel Text="Loading incomplete surveys..." />
         }
         else if (_errorMessage is not null)
         {

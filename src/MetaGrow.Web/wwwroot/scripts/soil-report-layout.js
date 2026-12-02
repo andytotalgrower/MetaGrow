@@ -3,7 +3,9 @@ const _minimumPadding = .5;
 const _maximumPadding = 8;
 
 function fitTable(page, viewportHeight) {
-    const rows = page.querySelectorAll('tbody tr:not(.section-row):not(.tissue-sources)');
+    // Review notes and inline AI rows extend the card without squeezing the saved report.
+    const content = page.querySelector('[data-fit-content]') ?? page;
+    const rows = content.querySelectorAll('tbody tr:not(.section-row):not(.tissue-sources):not([data-fit-exclude])');
     if (!rows.length) return;
     const style = getComputedStyle(page);
     // Include the card's outer margins, scrollbar rounding and borders in the available space.
@@ -11,7 +13,12 @@ function fitTable(page, viewportHeight) {
     page.style.setProperty('--report-row-padding', `${_minimumPadding}px`);
     // Type sizes come from the report stylesheet, shared with Status Overview. Only
     // padding adapts: a very long table keeps that readable type and scrolls as one table.
-    const spare = Math.max(0, budget - page.getBoundingClientRect().height);
+    const excludedHeight = Array.from(content.querySelectorAll('tr[data-fit-exclude]'))
+        .reduce((height, row) => height + row.getBoundingClientRect().height, 0);
+    const fittedHeight = (content === page ? page.getBoundingClientRect().height
+        : content.getBoundingClientRect().height + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+            + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth)) - excludedHeight;
+    const spare = Math.max(0, budget - fittedHeight);
     const padding = Math.min(_maximumPadding, _minimumPadding + spare / (rows.length * 2));
     // Round down so fractional pixel distribution cannot push the last row below the viewport.
     page.style.setProperty('--report-row-padding', `${Math.floor(padding * 4) / 4}px`);

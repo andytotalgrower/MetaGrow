@@ -10,12 +10,14 @@
     </div>
 
     <div class="cover-introduction">
-        <div class="cover-eyebrow"><span>@Document.MaterialLabel Analysis</span><span>@Document.SurveyDate.ToString("MMMM yyyy", CultureInfo.InvariantCulture)</span></div>
+        @* The survey date appears once, under its labelled field below. *@
+        <div class="cover-eyebrow"><span>@Document.MaterialLabel Analysis</span></div>
         <h2>@if (!Document.Options.IncludeSoil) { <span>Tissue</span> <span>Report</span> } else if (_reportedTissue > 0) { <span>Soil And Tissue</span> <span>Report</span> } else { <span>Soil Nutrient</span> <span>Balance Report</span> }</h2>
         <div class="cover-rule" aria-hidden="true"></div>
         <div class="cover-client">
             <span class="cover-label">Prepared For</span>
             <h3>@Document.PropertyName</h3>
+            @if (_crops.Length > 0) { <p class="cover-crops">@string.Join(", ", _crops)</p> }
         </div>
         <p class="cover-description">@(!Document.Options.IncludeSoil ? "Plant tissue results and target ranges, together with the next steps for your farm." : _reportedTissue > 0 ? "Soil nutrient balance and plant tissue results, together with the next steps for your farm." : "A clear view of your soil, its nutrient balance and the next steps for your farm.")</p>
     </div>
@@ -44,10 +46,6 @@
             @if (Document.Options.IncludeSoil) { <span>@_reportedSamples @(_reportedSamples == 1 ? "soil sample reported" : "soil samples reported")</span> }
             @if (_reportedTissue > 0) { <span>@_reportedTissue @(_reportedTissue == 1 ? "tissue sample reported" : "tissue samples reported")</span> }
         </div>
-        @if (_crops.Length > 0)
-        {
-            <div class="cover-crops"><span class="cover-label">@(_crops.Length == 1 ? "Crop" : "Crops")</span><span>@string.Join(" · ", _crops)</span></div>
-        }
     </div>
 
     <div class="cover-reference"><span>Survey @Document.SurveyId <span aria-hidden="true">/</span> Revision @Document.Revision</span><span>@Brand.Label</span></div>
@@ -70,7 +68,6 @@
         var included = Document.ReportedBlocks;
         _reportedSamples = included.Count;
         _reportedTissue = TissueReportLayout.IncludedSamples(Document).Count;
-        _crops = included.Select(block => (block.Crop ?? "").Trim()).Where(crop => crop.Length > 0)
-            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(crop => crop, StringComparer.OrdinalIgnoreCase).ToArray();
+        _crops = SoilReportPresentation.Crops(Document);
     }
 }

@@ -14,8 +14,9 @@
     [Parameter] public string? AgronomistPhone { get; set; }
     [Parameter] public string? Reference { get; set; }
     [Parameter] public DateTime SurveyDate { get; set; }
-    // Soil reports use portrait pages; existing survey reports retain their landscape layout.
+    // Soil reports default to portrait; only their two amount sections can opt into a named landscape page.
     [Parameter] public bool Portrait { get; set; }
+    [Parameter] public bool AllowSoilLandscape { get; set; }
 
     private string SurveyDateText => $"Survey date: {SurveyDate:dd MMM yyyy}";
 
@@ -24,14 +25,18 @@
     private string Disclaimer => $"{Brand.CompanyName} does not make any representations or warranties in respect hereof and expressly disclaims any liability for loss, damage or expenditure of whatsoever nature which may result from reliance on the contents of any advice given.";
 
     // Native page counters include pages created by long tables and optional photos.
-    // This style exists only while the report is rendered. Use the document page:
-    // switching to a named page inside the app shell creates blank boundary pages.
-    private string PrintStyle => "<style>@page { size: A4 " + (Portrait ? "portrait" : "landscape") + "; margin: 11mm 12mm 19mm; " +
+    // Keep the default document page unnamed so the app shell cannot introduce a blank
+    // leading boundary page. Only individual wide soil sheets request the named page.
+    private string PrintStyle => "<style>" + PageStyle("", Portrait)
+        + (AllowSoilLandscape ? PageStyle("soil-landscape", false) : "") + "</style>";
+
+    // Repeat the footer on named pages with its landscape width; page counters remain document-wide.
+    private string PageStyle(string name, bool portrait) => "@page" + (name.Length == 0 ? "" : " " + name) + " { size: A4 " + (portrait ? "portrait" : "landscape") + "; margin: 11mm 12mm 19mm; " +
         "@bottom-left { content: \"" + CssText($"{PropertyName}  |  {SurveyDateText}  |  {PreparedBy}  |  {Reference}") +
-        "\\A " + CssText(Disclaimer) + "\"; width: " + (Portrait ? "151mm" : "238mm") + "; white-space: pre-wrap; font: 6.5pt/1.45 Arial, sans-serif; " +
+        "\\A " + CssText(Disclaimer) + "\"; width: " + (portrait ? "151mm" : "238mm") + "; white-space: pre-wrap; font: 6.5pt/1.45 Arial, sans-serif; " +
         "color: #222; text-align: left; vertical-align: top; padding-top: 2mm; border-top: .25mm solid #777; } " +
         "@bottom-right { content: \"Page \" counter(page) \" of \" counter(pages); width: 35mm; " +
-        "font: bold 8pt/1.45 Arial, sans-serif; color: #111; text-align: right; vertical-align: top; padding-top: 2mm; border-top: .25mm solid #777; } }</style>";
+        "font: bold 8pt/1.45 Arial, sans-serif; color: #111; text-align: right; vertical-align: top; padding-top: 2mm; border-top: .25mm solid #777; } }";
 
     // Escape arbitrary report text as CSS code points, including HTML delimiters.
     private static string CssText(string text) => string.Concat(text.Select(character =>

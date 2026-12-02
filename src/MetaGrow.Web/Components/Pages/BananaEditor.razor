@@ -17,7 +17,7 @@
 <div class="survey-editor-page">
     @if (_loading)
     {
-        <div class="editor-loading"><DxWaitIndicator Visible="true" /><span>Loading survey editor...</span></div>
+        <AppLoadingPanel Text="Loading survey editor..." />
     }
     else if (_editor is null)
     {

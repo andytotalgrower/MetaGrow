@@ -18,7 +18,6 @@
 .empty-state span { color: var(--dxds-color-content-neutral-subdued-rest); text-align: center; }
 .lane-status { align-items: flex-start; display: flex; flex-direction: column; gap: .35rem; padding-block: .15rem; }
 .lane-working { align-items: center; color: var(--dxds-color-content-neutral-subdued-rest); display: inline-flex; font-size: .72rem; gap: .3rem; }
-.lane-working .spinner-border { height: .75rem; width: .75rem; }
 .lane-hint { color: var(--dxds-color-content-neutral-subdued-rest); font-size: .68rem; line-height: 1.2; white-space: normal; }
 .lane-mobile-action { display: block; margin-top: .4rem; }
 .mobile-results { display: none; }

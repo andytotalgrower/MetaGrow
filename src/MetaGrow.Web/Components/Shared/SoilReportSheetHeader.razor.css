@@ -2,6 +2,8 @@
 span { color:var(--mg-muted); text-transform:uppercase; letter-spacing:.12em; font-size:.7rem; font-weight:700; }
 h2 { margin:.35rem 0; font-size:1.65rem; line-height:1.2; }
 p, small { margin:0; font-size:.78rem; }
+/* Crop identity stays immediately beneath the grower, including every included block's crop. */
+.report-crops { font-size:.95rem; font-weight:600; line-height:1.25; margin-top:.15rem; }
 .identity { text-align:right; min-width:130px; }
 img { display:block; margin-left:auto; margin-bottom:.5rem; max-width:150px; max-height:48px; object-fit:contain; background:white; border-radius:4px; padding:4px; }
 @media screen {
@@ -13,6 +15,7 @@ img { display:block; margin-left:auto; margin-bottom:.5rem; max-width:150px; max
     .compact-results-header span { display:none; }
     .compact-results-header h2 { margin:0 0 2px; font-size:1.2rem; }
     .compact-results-header p { font-size:12px; line-height:1.2; }
+    .compact-results-header .report-crops { font-size:14px; }
     .compact-results-header small { font-size:11px; line-height:1.1; }
     .compact-results-header .identity { min-width:110px; }
     .compact-results-header img { max-width:110px; max-height:24px; }
@@ -28,4 +31,5 @@ img { display:block; margin-left:auto; margin-bottom:.5rem; max-width:150px; max
     .compact-results-header .identity { min-width:32mm; }
     .compact-results-header img { max-width:32mm; max-height:7mm; padding:0; margin-bottom:.5mm; }
     .compact-results-header small { font-size:7pt; line-height:1.1; }
+    .report-crops,.compact-results-header .report-crops { font-size:10pt; }
 }

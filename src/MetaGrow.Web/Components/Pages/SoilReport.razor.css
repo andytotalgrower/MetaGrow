@@ -33,6 +33,11 @@
 .status { font-weight:600; color:var(--mg-muted); }.loading { display:flex; align-items:center; gap:.6rem; padding:1rem; }
 .error { color:var(--mg-danger-text); background:var(--mg-danger-surface); padding:1rem; margin:1rem 0; border-radius:6px; }
 .report-editor { display:grid; gap:1rem; }
+.review-popup-header { display:grid; gap:.65rem; width:100%; min-width:0; }
+.review-popup-title { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
+.report-contents { gap:.4rem; }
+.report-contents-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem 1rem; }
+.report-contents .contents-guidance { font-size:.8rem; line-height:1.45; }
 .report-editor > p { margin:0; color:var(--mg-muted); }
 /* Each review responsibility has its own boundary; action fields remain full width within their card. */
 .editor-section { display:grid; gap:.75rem; padding:1rem; border:1px solid var(--mg-border); border-radius:8px; background:var(--mg-surface); min-width:0; }
@@ -40,6 +45,10 @@
 .editor-section > p { margin:0; color:var(--mg-muted); }
 .action-editor { display:grid; gap:.5rem; padding:.75rem; border:1px solid var(--mg-border); border-radius:8px; background:var(--mg-surface-muted); min-width:0; }
 .action-editor-heading { display:flex; align-items:center; justify-content:space-between; font-size:.8rem; font-weight:600; color:var(--mg-muted); }
+.action-editor-tools { display:flex; align-items:center; gap:.15rem; }
+/* The new action is revealed inside the popup with room around its heading and a visible keyboard-focus boundary. */
+.action-editor { scroll-margin-block:1rem; }
+.action-editor:focus-visible { outline:2px solid var(--mg-link); outline-offset:2px; }
 .action-field { min-width:0; }
 .action-field ::deep .dxbl-text-edit { width:100%; }
 .editor-footer { display:flex; justify-content:flex-end; align-items:center; flex-wrap:wrap; gap:.75rem; width:100%; }

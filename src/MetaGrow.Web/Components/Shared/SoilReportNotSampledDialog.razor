@@ -7,7 +7,7 @@
 <DxPopup @bind-Visible="_visible" HeaderText="Blocks not sampled" Width="900px" ShowFooter="true" CloseOnOutsideClick="false" CloseOnEscape="@(!_busy)" ShowCloseButton="@(!_busy)">
     <BodyContentTemplate>
         <p>Mark only samples that were never collected. Each needs a reason. This is recorded in MetaGrow and the report; survey and laboratory data stay unchanged.</p>
-        @if (_busy) { <div role="status"><DxWaitIndicator Visible="true" /> Loading or saving sample exclusions…</div> }
+        @if (_busy) { <AppLoadingPanel Text="Loading or saving sample exclusions…" /> }
         @if (_error.Length > 0) { <p role="alert">@_error</p> }
         @if (_preparation is not null)
         {

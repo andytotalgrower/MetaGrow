@@ -16,7 +16,7 @@
 <div class="recommendation-editor-page">
     @if (_loading)
     {
-        <div class="editor-loading"><DxWaitIndicator Visible="true" /><span>Loading recommendation editor...</span></div>
+        <AppLoadingPanel Text="Loading recommendation editor..." />
     }
     else if (_surveyEditor is null || _recommendation is null)
     {

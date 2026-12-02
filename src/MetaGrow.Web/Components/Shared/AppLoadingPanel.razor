@@ -1,0 +1,46 @@
+@using MetaGrow.Web.Services
+@using Microsoft.Extensions.DependencyInjection
+@implements IDisposable
+@inject IServiceProvider _services
+
+@* All loading states share the same card; operation ownership restores an earlier card when a newer request finishes. *@
+<span class="app-loading-host" aria-busy="@(Visible ? "true" : "false")">
+    @if (string.IsNullOrWhiteSpace(PositionTarget))
+    {
+        @* A fixed, non-interactive target centres page loads in the viewport rather than a short inline placeholder. *@
+        <span id="@TargetId" class="app-loading-viewport" aria-hidden="true"></span>
+    }
+    <DxLoadingPanel Visible="@IsVisible" PositionTarget="@TargetSelector" IsContentBlocked="false" CssClass="mg-loading-panel"
+                    ApplyBackgroundShading="true" CloseOnClick="false" IndicatorAreaVisible="true" Text="@Message" ZIndex="10000" />
+</span>
+
+@code {
+    [Parameter] public bool Visible { get; set; } = true;
+    [Parameter] public string Text { get; set; } = "Loading…";
+    [Parameter] public string Detail { get; set; } = "Please wait while we prepare the results. This can take a moment.";
+    [Parameter] public string? PositionTarget { get; set; }
+    private readonly Guid _id = Guid.NewGuid();
+    private AppLoadingState? _state;
+    private bool _disposed;
+    private bool IsVisible => Visible && (_state is null || _state.CurrentId == _id);
+    private string TargetId => $"app-loading-viewport-{_id:N}";
+    private string TargetSelector => string.IsNullOrWhiteSpace(PositionTarget) ? "#" + TargetId : PositionTarget;
+    private string Message => $"{(string.IsNullOrWhiteSpace(Text) ? "Working…" : Text)}\n{Detail}";
+
+    protected override void OnInitialized()
+    {
+        // The app registers circuit-scoped coordination; standalone component consumers can render independently.
+        _state = _services.GetService<AppLoadingState>();
+        if (_state is not null) _state.Changed += Refresh;
+    }
+    protected override void OnParametersSet() => _state?.SetVisible(_id, Visible);
+    private void Refresh() { if (!_disposed) _ = InvokeAsync(StateHasChanged); }
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        if (_state is null) return;
+        _state.Changed -= Refresh;
+        _state.SetVisible(_id, false);
+    }
+}

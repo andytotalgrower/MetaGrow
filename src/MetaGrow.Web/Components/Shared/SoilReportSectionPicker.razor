@@ -7,13 +7,11 @@
 <DxPopup Visible="_visible" VisibleChanged="ChangeVisibility" HeaderText="Your report sections" Width="540px" MaxWidth="calc(100vw - 2rem)" MaxHeight="calc(100dvh - 2rem)" Scrollable="true" ShowFooter="true" CloseOnOutsideClick="false" CloseOnEscape="@(!_busy)" ShowCloseButton="@(!_busy)">
     <BodyContentTemplate>
         <div class="section-picker" aria-busy="@(_busy ? "true" : "false")">
-            <p>Changes apply immediately to this report and print/PDF. Save preferences to use these choices for future <strong>@TemplateName</strong> reports.</p>
+            <p>Changes apply immediately to this report and print/PDF. Save preferences to retain these choices for <strong>@TemplateName</strong> reports and links you create.</p>
             <p>Sections appear when the report contains the relevant data. Soil and tissue selections remain part of the reviewed report.</p>
-            @foreach (var section in SoilReportSectionPreference.Sections)
-            {
-                <DxCheckBox CheckType="CheckType.Switch" Checked="_draft.Includes(section.Key)" CheckedChanged="@((bool include) => ChangeSection(section.Key, include))" Enabled="@(!_busy)">@section.Label</DxCheckBox>
-            }
-            @if (_busy) { <div role="status"><DxWaitIndicator Visible="true" /> Saving report sections…</div> }
+            <p>Use the arrows to reorder sections. The cover stays first. Save preferences to retain this order for this template.</p>
+            <SoilReportSectionChoices Value="_draft" ValueChanged="ChangeChoices" Enabled="@(!_busy)" MandatorySugarInputs="MandatorySugarInputs" />
+            @if (_busy) { <AppLoadingPanel Text="Saving report sections…" /> }
         </div>
     </BodyContentTemplate>
     <FooterContentTemplate>
@@ -29,6 +27,7 @@
     [Parameter] public int TemplateId { get; set; }
     [Parameter] public string TemplateName { get; set; } = "";
     [Parameter] public bool Enabled { get; set; } = true;
+    [Parameter] public bool MandatorySugarInputs { get; set; }
     [Parameter, EditorRequired] public SoilReportSectionPreference Value { get; set; } = new();
     [Parameter] public EventCallback<SoilReportSectionPreference> ValueChanged { get; set; }
     private bool _visible, _busy;
@@ -65,6 +64,11 @@
         // Notify the loaded report on each switch change without saving a preference or revision.
         await ValueChanged.InvokeAsync(Copy(_draft));
     }
+    private async Task ChangeChoices(SoilReportSectionPreference preference)
+    {
+        _draft = preference;
+        await ValueChanged.InvokeAsync(Copy(_draft));
+    }
     private async Task ChangeVisibility(bool visible)
     {
         _visible = visible;
@@ -76,7 +80,7 @@
         }
     }
     private static SoilReportSectionPreference Copy(SoilReportSectionPreference preference) =>
-        new() { HiddenSections = [.. preference.HiddenSections] };
+        new() { HiddenSections = [.. preference.HiddenSections], SectionOrder = [.. preference.SectionOrder] };
     private async Task Save()
     {
         _busy = true;

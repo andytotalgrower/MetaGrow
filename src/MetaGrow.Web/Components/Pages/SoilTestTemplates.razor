@@ -27,7 +27,7 @@
         }
     </header>
     <SampleAreaNavigation ActivePage="templates" ShowGuide="false" />
-    @if (_busy) { <div class="loading" role="status"><DxWaitIndicator Visible="true" /><span>@_progress</span></div> }
+    @if (_busy) { <div class="loading" role="status"><AppLoadingPanel Text="@_progress" /><span>@_progress</span></div> }
     @if (_options is null)
     {
         @if (!_busy) { <p role="alert">Templates could not be loaded. Select Reload templates to try again.</p> }
@@ -180,7 +180,7 @@
             }
         </DxFormLayout>
         <p role="status">Choose an unused test item and enter its minimum, target and maximum. The target must be within that range. Zero is allowed.</p>
-        @if (_busy) { <DxWaitIndicator Visible="true" /> }
+        @if (_busy) { <AppLoadingPanel Text="Saving test item…" /> }
     </BodyContentTemplate>
     <FooterContentTemplate>
         <DxButton Text="Add target" Click="CreateTarget" Enabled="@(!_busy && _session?.NeedsReload != true && NewTargetValid)" />

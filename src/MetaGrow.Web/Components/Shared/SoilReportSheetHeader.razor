@@ -2,7 +2,10 @@
 @using MetaGrow.Web.Services
 <header class="soil-sheet-header @(CompactResults ? "compact-results-header" : null)">
     @* Keep the report descriptor in the same title case as the page heading, including accessible text. *@
-    <div><span>@(Document.Options.IncludeSoil && !Document.ShowsTissue ? "Soil Nutrient Balance" : Document.MaterialLabel)</span><h2>@Title</h2><p>@Document.PropertyName · @Document.SurveyDate.ToString("dd MMM yyyy")</p></div>
+    <div><span>@(Document.Options.IncludeSoil && !Document.ShowsTissue ? "Soil Nutrient Balance" : Document.MaterialLabel)</span><h2>@Title</h2><p>@Document.PropertyName · @Document.SurveyDate.ToString("dd MMM yyyy")</p>
+        @* Show the crop names directly, matching the cover in both screen and print headings. *@
+        @if (SoilReportPresentation.Crops(Document) is { Length: > 0 } crops) { <p class="report-crops">@string.Join(", ", crops)</p> }
+    </div>
     <div class="identity"><img src="@Brand.LogoPath" alt="@Brand.AltText" /><small>@if (ShowSurveyReference) { <text>Survey @Document.SurveyId · Revision @Document.Revision</text><br /> }@Document.Status</small></div>
 </header>
 @code {

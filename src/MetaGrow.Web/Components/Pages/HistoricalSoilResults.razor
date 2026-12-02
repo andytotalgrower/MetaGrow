@@ -102,7 +102,7 @@
 
     @if (_loading)
     {
-        <div class="loading-state"><DxWaitIndicator Visible="true" /><span>Loading legacy Soil data…</span></div>
+        <AppLoadingPanel Text="Loading legacy Soil data…" />
     }
     else if (!string.IsNullOrWhiteSpace(_loadError))
     {
@@ -179,7 +179,7 @@
                     <div><span>Unmapped fields</span><strong>@_mappingRows.Count</strong></div>
                 </div>
                 <p class="mapping-scope">Choose the property once, then confirm a block for every raw field. Mappings apply to matching unlinked results across all dates, including results outside your search. All mappings are saved together, or none are saved.</p>
-                @if (_loadingMappingRows) { <div class="inline-progress"><DxWaitIndicator Visible="true" /><span>Checking matching results across all dates…</span></div> }
+                @if (_loadingMappingRows) { <AppLoadingPanel Text="Checking matching results across all dates…" /> }
                 @if (_mappingWasSuggested)
                 {
                     <div class="property-suggestion"><strong>Best property guess</strong><span>@MappingPropertyName was matched from the lab customer name. Please confirm it before applying the mapping.</span></div>
@@ -196,7 +196,7 @@
                     <label for="mapping-property">Property</label>
                     <DxComboBox Id="mapping-property" Data="@_properties" Value="@_mappingPropertyId" ValueChanged="@((int value) => MappingPropertyChangedAsync(value))" TextFieldName="@nameof(ApiModels.Property.PropertyName)" ValueFieldName="@nameof(ApiModels.Property.PropertyId)" NullText="Select a property" AllowUserInput="false" SearchMode="ListSearchMode.AutoSearch" SearchFilterCondition="ListSearchFilterCondition.Contains" Enabled="@(!_mappingBusy && !_loadingMappingRows && _mappingRowsLoaded && !MappingPropertyLocked)" />
                 </div>
-                @if (_loadingBlocks) { <div class="inline-progress"><DxWaitIndicator Visible="true" /><span>Loading farm blocks…</span></div> }
+                @if (_loadingBlocks) { <AppLoadingPanel Text="Loading farm blocks…" /> }
                 else if (_mappingPropertyId > 0)
                 {
                     <div class="mapping-list" aria-label="Unmapped historical fields">
@@ -230,7 +230,7 @@
         @if (!string.IsNullOrWhiteSpace(_dialogError)) { <div class="dialog-error" role="alert">@_dialogError</div> }
         <div class="dialog-footer">
             <DxButton Text="Cancel" RenderStyle="ButtonRenderStyle.Secondary" Click="CloseMapping" Enabled="@(!_mappingBusy && !_loadingMappingRows)" />
-            @if (_mappingBusy) { <div class="inline-progress"><DxWaitIndicator Visible="true" /><span>Applying @_mappingRows.Count mappings…</span></div> }
+            @if (_mappingBusy) { <div class="inline-progress"><AppLoadingPanel Text="@($"Applying {_mappingRows.Count} mappings…")" /><span>Applying @_mappingRows.Count mappings…</span></div> }
             <DxButton Text="Apply all mappings" RenderStyle="ButtonRenderStyle.Primary" Click="SaveMappingsAsync" Enabled="@CanSaveMappings" />
         </div>
     </FooterContentTemplate>
@@ -292,7 +292,7 @@
     <FooterContentTemplate>
         <div class="dialog-footer">
             <DxButton Text="Cancel" RenderStyle="ButtonRenderStyle.Secondary" Click="CloseGeneration" Enabled="@(!_generationBusy)" />
-            @if (_generationBusy) { <div class="inline-progress"><DxWaitIndicator Visible="true" /><span>Generating survey…</span></div> }
+            @if (_generationBusy) { <AppLoadingPanel Text="Generating survey…" /> }
             <span onclick="window.metaGrowNewTabNavigation.reserve('historical-sample-survey')">
                 <DxButton Text="Generate and open" RenderStyle="ButtonRenderStyle.Primary" Click="GenerateSurveyAsync" Enabled="@CanGenerateSurvey" />
             </span>
@@ -307,7 +307,7 @@
         <div class="bulk-generation-dialog">
             @if (_bulkLoading)
             {
-                <div class="loading-state"><DxWaitIndicator Visible="true" /><span>Running the live generation preview…</span></div>
+                <AppLoadingPanel Text="Running the live generation preview…" />
             }
             else if (!string.IsNullOrWhiteSpace(_bulkError))
             {
@@ -424,7 +424,7 @@
         <div class="dialog-footer bulk-footer">
             @if (_bulkRunning)
             {
-                <div class="inline-progress"><DxWaitIndicator Visible="true" /><span>Processing @_bulkCurrentItem?.PropertyName…</span></div>
+                <div class="inline-progress"><AppLoadingPanel Text="@($"Processing {_bulkCurrentItem?.PropertyName}…")" /><span>Processing @_bulkCurrentItem?.PropertyName…</span></div>
                 <DxButton Text="@(_bulkStopRequested ? "Stopping…" : "Stop after current")" RenderStyle="ButtonRenderStyle.Secondary"
                           Click="RequestBulkStop" Enabled="@(!_bulkStopRequested)" />
             }
@@ -801,7 +801,7 @@
                         <span class="batch-crop-button-content">
                             @if (IsCropTypeBusy(group))
                             {
-                                <DxWaitIndicator Visible="true" />
+                                <AppLoadingPanel Text="@($"Updating {group.ResultCount} results…")" />
                                 <span>Updating @group.ResultCount result@(group.ResultCount == 1 ? string.Empty : "s")…</span>
                             }
                             else

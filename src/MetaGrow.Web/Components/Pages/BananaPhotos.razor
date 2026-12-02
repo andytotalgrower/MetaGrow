@@ -12,7 +12,7 @@
 <div class="photo-manager-page">
     @if (_loading)
     {
-        <div class="photo-loading"><DxWaitIndicator Visible="true" /><span>Loading survey images...</span></div>
+        <AppLoadingPanel Text="Loading survey images..." />
     }
     else if (_report is null || _editor is null)
     {

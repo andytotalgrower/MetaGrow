@@ -8,11 +8,11 @@
 @if (IconOnly)
 {
     <DxButton IconCssClass="icon icon-share" SizeMode="SizeMode.Small" CssClass="mg-grid-icon-button"
-              aria-label="Share report" title="Share report" RenderStyle="ButtonRenderStyle.Secondary" Click="OpenAsync" />
+              aria-label="Share report" title="Share report" RenderStyle="ButtonRenderStyle.Secondary" Click="OpenAsync" Enabled="Enabled" />
 }
 else
 {
-    <DxButton Text="Share report" RenderStyle="ButtonRenderStyle.Secondary" Click="OpenAsync" />
+    <DxButton Text="Share report" RenderStyle="ButtonRenderStyle.Secondary" Click="OpenAsync" Enabled="Enabled" />
 }
 
 <DxPopup @bind-Visible="_visible" ShowFooter="true" HeaderText="Share this report"
@@ -20,7 +20,8 @@ else
     <BodyContentTemplate>
         <div class="share-dialog">
             <div class="alert alert-warning" role="note">
-                @if (ReportArea == MetaGrowReportAreas.Soil) { <span>Anyone with a link can view this approved report revision without signing in. Later report changes do not change this link.</span> }
+                @* Soil links work before and after QA; the report itself displays the revision's current QA status. *@
+                @if (ReportArea == MetaGrowReportAreas.Soil) { <span>Anyone with a link can view this saved report revision without signing in. Later edits do not change its readings or advice. Sections follow the link creator's current report section settings.</span> }
                 else { <span>Anyone with a link can view the complete report and full-size photos without signing in.</span> }
                 Links are permanent until a MetaGrow user revokes them.
             </div>
@@ -40,7 +41,7 @@ else
 
             @if (_loading)
             {
-                <p><DxWaitIndicator Visible="true" /> Loading shared links...</p>
+                <AppLoadingPanel Text="Loading shared links..." />
             }
             else if (_shares.Count == 0)
             {
@@ -121,6 +122,8 @@ else
     [Parameter] public string? PropertyName { get; set; }
     [Parameter] public string ReportArea { get; set; } = MetaGrowReportAreas.MultiCrop;
     [Parameter] public bool IconOnly { get; set; }
+    // Hosts can pause sharing while an unsaved editor is open; existing callers remain enabled.
+    [Parameter] public bool Enabled { get; set; } = true;
 
     private readonly List<MetaGrowReportShareDto> _shares = [];
     private ConfirmDialog? _confirm;

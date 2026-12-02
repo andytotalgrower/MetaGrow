@@ -14,11 +14,54 @@ namespace MetaGrow.Api.Tests;
 
 public sealed class ReportSharesControllerTests
 {
+    [Fact]
+    public async Task Shared_soil_sections_follow_the_creator_and_the_linked_revisions_template_without_changing_saved_content()
+    {
+        // Real persistence stays in an isolated in-memory database; share resolution reads existing preferences only.
+        await using var connection = new SqliteConnection("Data Source=:memory:"); await connection.OpenAsync();
+        await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options);
+        await database.Database.EnsureCreatedAsync();
+        database.Users.AddRange(new ApplicationUser { Id = "reviewer" }, new ApplicationUser { Id = "viewer" });
+        var revisionId = Guid.NewGuid();
+        var documentJson = System.Text.Json.JsonSerializer.Serialize(new SoilReportDocument { Id = revisionId, SurveyId = 44 });
+        database.SoilReportStates.Add(new() { SurveyId = 44, TemplateId = 20, CurrentRevisionId = revisionId });
+        database.SoilReportRevisions.Add(new() { Id = revisionId, SurveyId = 44, Number = 1, DocumentJson = documentJson,
+            SourceJson = System.Text.Json.JsonSerializer.Serialize(new SoilReportSource { Template = new() { Settings = new() { TemplateId = 20 } } }) });
+        await database.SaveChangesAsync();
+        var store = new SoilReportSectionPreferenceStore(database);
+        var creator = new SoilReportSectionPreference { HiddenSections = [SoilReportSection.History],
+            SectionOrder = [SoilReportSection.Cover, SoilReportSection.Notes, SoilReportSection.Summary] };
+        await store.SaveAsync("reviewer", 20, creator);
+        await store.SaveAsync("viewer", 20, new() { HiddenSections = [SoilReportSection.Summary] });
+        var controller = Controller(database);
+        var share = Assert.IsType<MetaGrowReportShareDto>(Assert.IsType<OkObjectResult>((await controller.Create(new()
+            { SurveyId = 44, ReportArea = MetaGrowReportAreas.Soil, SoilRevisionId = revisionId })).Result).Value);
+        // The viewer and a later template change must never replace the linked report creator's presentation settings.
+        controller.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "viewer")], "Test"));
+        (await database.SoilReportStates.SingleAsync()).TemplateId = 99; await database.SaveChangesAsync();
+        var access = Assert.IsType<SharedReportAccess>(Assert.IsType<OkObjectResult>((await controller.Resolve(share.Id, new() { Token = share.Token! })).Result).Value);
+        Assert.Equal(creator.HiddenSections, access.SoilSections!.HiddenSections);
+        Assert.Equal(creator.OrderedSections, access.SoilSections.OrderedSections);
+        creator.SetIncluded(SoilReportSection.StatusOverview, false); await store.SaveAsync("reviewer", 20, creator);
+        access = Assert.IsType<SharedReportAccess>(Assert.IsType<OkObjectResult>((await controller.Resolve(share.Id, new() { Token = share.Token! })).Result).Value);
+        Assert.False(access.SoilSections!.Includes(SoilReportSection.StatusOverview));
+        Assert.Equal(documentJson, (await database.SoilReportRevisions.SingleAsync()).DocumentJson);
+    }
+
     [Theory]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public async Task Soil_links_require_approval_and_keep_the_original_revision_after_later_edits(bool soil, bool tissue)
+    [InlineData("Editing", true, true)]
+    [InlineData("Editing", true, false)]
+    [InlineData("Editing", false, true)]
+    [InlineData("Ready for QA", true, true)]
+    [InlineData("Ready for QA", true, false)]
+    [InlineData("Ready for QA", false, true)]
+    [InlineData("Awaiting QA", true, true)]
+    [InlineData("Awaiting QA", true, false)]
+    [InlineData("Awaiting QA", false, true)]
+    [InlineData("Approved", true, true)]
+    [InlineData("Approved", true, false)]
+    [InlineData("Approved", false, true)]
+    public async Task Soil_links_work_at_every_status_and_keep_the_original_revision_after_later_edits(string status, bool soil, bool tissue)
     {
         await using var connection = new SqliteConnection("Data Source=:memory:"); await connection.OpenAsync();
         await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options);
@@ -29,22 +72,23 @@ public sealed class ReportSharesControllerTests
             SampleMatches = [new(1, 2, "North", "manual", "Internal confirmation", "reviewer", "reviewer@example.test")],
             Tissue = new() { Samples = [new() { LabTissueId = 1, BlockName = "North", Values = new() { ["NitrogenPc"] = new() { Value = 3.6 } } }],
                 Matches = [new(1, 3, "North", "manual", "Internal tissue confirmation", "reviewer", "reviewer@example.test")] } };
-        var state = new SoilReportState { SurveyId = 44, Version = 1, CurrentRevisionId = revisionId };
+        var state = new SoilReportState { SurveyId = 44, Version = 7, CurrentRevisionId = revisionId, Status = status };
         database.SoilReportStates.Add(state);
         database.SoilReportRevisions.Add(new() { Id = revisionId, SurveyId = 44, Number = 1, DocumentJson = System.Text.Json.JsonSerializer.Serialize(document) });
+        // Snapshots are created in Editing; later QA status is recorded against the same revision.
+        database.SoilReportAudits.Add(new() { SurveyId = 44, RevisionId = revisionId, Action = status == "Approved" ? "approve" : "calculate", Status = status });
         await database.SaveChangesAsync();
         var controller = new ReportSharesController(database, new ReportShareTokenService(new EphemeralDataProtectionProvider()))
         { ControllerContext = new() { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "reviewer"), new Claim(ClaimTypes.Email, "reviewer@example.test")], "Test")) } } };
         var request = new MetaGrowReportShareCreateRequest { SurveyId = 44, ReportArea = MetaGrowReportAreas.Soil, SoilRevisionId = revisionId };
-        Assert.IsType<BadRequestObjectResult>((await controller.Create(request)).Result);
-        state.Status = "Approved";
-        database.SoilReportAudits.Add(new() { SurveyId = 44, RevisionId = revisionId, Action = "approve", Status = "Approved" });
-        await database.SaveChangesAsync();
         var share = Assert.IsType<MetaGrowReportShareDto>(Assert.IsType<OkObjectResult>((await controller.Create(request)).Result).Value);
+        Assert.Equal(status, state.Status);
+        Assert.Equal(7, state.Version); // Sharing never advances the workflow or invalidates the editor.
+        Assert.Single(await database.SoilReportAudits.ToListAsync());
         state.Status = "Editing"; state.CurrentRevisionId = Guid.NewGuid(); await database.SaveChangesAsync();
         var access = Assert.IsType<SharedReportAccess>(Assert.IsType<OkObjectResult>((await controller.Resolve(share.Id, new() { Token = share.Token! })).Result).Value);
-        Assert.Equal(revisionId, access.SoilReport!.Id); Assert.Equal("Approved", access.SoilReport.Status);
-        // Public rendering must honour the exact material choices approved in the linked revision.
+        Assert.Equal(revisionId, access.SoilReport!.Id); Assert.Equal(status, access.SoilReport.Status);
+        // Public rendering must honour the exact material choices saved in the linked revision.
         Assert.Equal(soil, access.SoilReport.Options.IncludeSoil); Assert.Equal(tissue, access.SoilReport.Options.IncludeTissue);
         Assert.Empty(access.SoilReport.Trace); Assert.Empty(access.SoilReport.DefinitionSnapshot);
         Assert.Empty(access.SoilReport.SampleMatches);
@@ -55,6 +99,60 @@ public sealed class ReportSharesControllerTests
         Assert.IsType<NotFoundResult>((await controller.Resolve(share.Id, new() { Token = "wrong token" })).Result);
         await controller.Revoke(share.Id);
         Assert.IsType<NotFoundResult>((await controller.Resolve(share.Id, new() { Token = share.Token! })).Result);
+    }
+
+    [Fact]
+    public async Task Shared_soil_status_uses_its_own_revision_audit_and_does_not_invent_approval()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:"); await connection.OpenAsync();
+        await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options);
+        await database.Database.EnsureCreatedAsync();
+        var revisionId = Guid.NewGuid();
+        database.SoilReportStates.Add(new() { SurveyId = 44, CurrentRevisionId = revisionId });
+        database.SoilReportRevisions.Add(new() { Id = revisionId, SurveyId = 44, Number = 1,
+            DocumentJson = System.Text.Json.JsonSerializer.Serialize(new SoilReportDocument { Id = revisionId, SurveyId = 44, Status = "Editing" }) });
+        await database.SaveChangesAsync();
+        var controller = Controller(database);
+        var share = Assert.IsType<MetaGrowReportShareDto>(Assert.IsType<OkObjectResult>((await controller.Create(new()
+            { SurveyId = 44, ReportArea = MetaGrowReportAreas.Soil, SoilRevisionId = revisionId })).Result).Value);
+        // An older snapshot without audit rows keeps its stored status instead of being labelled Approved.
+        foreach (var status in new[] { "Editing", "Ready for QA", "Awaiting QA", "Approved" })
+        {
+            if (status != "Editing")
+            {
+                database.SoilReportAudits.Add(new() { SurveyId = 44, RevisionId = revisionId, Action = status == "Approved" ? "approve" : "submit", Status = status });
+                await database.SaveChangesAsync();
+            }
+            var access = Assert.IsType<SharedReportAccess>(Assert.IsType<OkObjectResult>((await controller.Resolve(share.Id, new() { Token = share.Token! })).Result).Value);
+            Assert.Equal(status, access.SoilReport!.Status);
+        }
+        // Later edits to a different revision cannot replace this revision's content or status.
+        database.SoilReportAudits.Add(new() { SurveyId = 44, RevisionId = Guid.NewGuid(), Action = "return", Status = "Editing" });
+        await database.SaveChangesAsync();
+        var approved = Assert.IsType<SharedReportAccess>(Assert.IsType<OkObjectResult>((await controller.Resolve(share.Id, new() { Token = share.Token! })).Result).Value);
+        Assert.Equal("Approved", approved.SoilReport!.Status);
+    }
+
+    [Fact]
+    public async Task Soil_sharing_still_rejects_missing_stale_and_unrelated_revisions()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:"); await connection.OpenAsync();
+        await using var database = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options);
+        await database.Database.EnsureCreatedAsync();
+        var missingId = Guid.NewGuid();
+        var state = new SoilReportState { SurveyId = 44, CurrentRevisionId = missingId };
+        database.SoilReportStates.Add(state); await database.SaveChangesAsync();
+        var controller = Controller(database);
+        foreach (var revisionId in new Guid?[] { null, Guid.Empty, Guid.NewGuid(), missingId })
+            Assert.IsType<BadRequestObjectResult>((await controller.Create(new()
+                { SurveyId = 44, ReportArea = MetaGrowReportAreas.Soil, SoilRevisionId = revisionId })).Result);
+        // Even a matching state pointer cannot grant a link to a different survey's revision.
+        database.SoilReportStates.Add(new() { SurveyId = 45 });
+        database.SoilReportRevisions.Add(new() { Id = missingId, SurveyId = 45, Number = 1, DocumentJson = "{}" });
+        await database.SaveChangesAsync();
+        Assert.IsType<BadRequestObjectResult>((await controller.Create(new()
+            { SurveyId = 44, ReportArea = MetaGrowReportAreas.Soil, SoilRevisionId = missingId })).Result);
+        Assert.Empty(await database.ReportShares.ToListAsync());
     }
 
     [Fact]
@@ -146,6 +244,14 @@ public sealed class ReportSharesControllerTests
         var share = Assert.Single(shares);
         Assert.Equal(MetaGrowReportAreas.Banana, share.ReportArea);
     }
+
+    // Use the same authenticated staff identity for the draft and stale-revision sharing checks.
+    private static ReportSharesController Controller(ApplicationDbContext database) =>
+        new(database, new ReportShareTokenService(new EphemeralDataProtectionProvider()))
+        {
+            ControllerContext = new() { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.NameIdentifier, "reviewer"), new Claim(ClaimTypes.Email, "reviewer@example.test")], "Test")) } }
+        };
 
     private static ReportShare Share(string reportArea) => new()
     {

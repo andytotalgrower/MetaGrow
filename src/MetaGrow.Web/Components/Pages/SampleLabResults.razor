@@ -65,7 +65,7 @@
 
     @if (_loading)
     {
-        <div class="loading-state"><div class="spinner-border spinner-border-sm"></div><span>Loading @SelectedTypeLabel results…</span></div>
+        <div class="loading-state"><AppLoadingPanel Text="@($"Loading {SelectedTypeLabel} results…")" /><span>Loading @SelectedTypeLabel results…</span></div>
     }
     else if (_errorMessage is not null)
     {

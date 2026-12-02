@@ -4,11 +4,15 @@ using MetaGrow.Web.Models;
 
 namespace MetaGrow.Web.Services;
 
-/// <summary>Packs numeric block columns into the existing 186 mm portrait area without reducing type size.</summary>
+/// <summary>Packs numeric block columns without reducing type size; portrait remains the default width.</summary>
 public static class SoilReportPrintLayout
 {
     public const double _labelWidth = 38;
     public const double _rangeWidth = 34;
+    // Match Status Overview's 7 pt print and 0.7 rem screen data text. Convert the standard
+    // 16 px root size to points so column budgeting uses the same sizes as the shared CSS tokens.
+    public const double _amountPrintFontSize = 7;
+    public const double _amountScreenFontSize = .7 * 16 * 72 / 96;
     private const double _pageWidth = 186;
     // The portrait page has 267 mm inside its margins; keep 7 mm clear for rounding and font differences.
     public const double _resultsPageHeight = 260;
@@ -33,10 +37,11 @@ public static class SoilReportPrintLayout
     {
         var mixedCrops = blocks.Select(block => block.Crop).Distinct().Skip(1).Any();
         var labelHeight = blocks.Max(block => Math.Max(TextWidth(block.Name), mixedCrops ? TextWidth(block.Crop) : 0));
-        return 26 + Math.Clamp(labelHeight, 8, 30) + (document.ShowsTissue ? 4 : 0);
+        return 26 + SoilReportPresentation.CropHeadingHeight(document, _pageWidth)
+            + Math.Clamp(labelHeight, 8, 30) + (document.ShowsTissue ? 4 : 0);
     }
 
-    private static double TextWidth(string text) => text.Sum(character => character switch
+    internal static double TextWidth(string text, double fontSize = 7) => text.Sum(character => character switch
     {
         // Scale conservative Arial 8 pt widths to the shared 7 pt data font, reserving
         // wrapped heading/label height before unused space is expanded into row padding.
@@ -44,7 +49,7 @@ public static class SoilReportPrintLayout
         'i' or 'l' or 'I' or ' ' or '.' or ',' or '-' or '/' => .9,
         _ when char.IsUpper(character) => 2.3,
         _ => 1.7
-    }) * 7 / 8;
+    }) * fontSize / 8;
 
     private static double TextLines(string text, double width)
     {
@@ -106,11 +111,11 @@ public static class SoilReportPrintLayout
         return text.Contains('.') && !text.Contains('E') && !text.Contains('e') ? text.TrimEnd('0').TrimEnd('.') : text;
     }
 
-    public static List<SoilReportBlock[]> Groups(SoilReportDocument document, SoilReportSection section)
+    public static List<SoilReportBlock[]> Groups(SoilReportDocument document, SoilReportSection section, double pageWidth = _pageWidth)
     {
         var groups = new List<SoilReportBlock[]>();
         var blocks = new List<SoilReportBlock>();
-        var available = _pageWidth - _labelWidth - (section == SoilReportSection.BlockResults ? _rangeWidth : 0);
+        var available = pageWidth - _labelWidth - (section == SoilReportSection.BlockResults ? _rangeWidth : 0);
         var used = 0d;
         foreach (var block in document.ReportedBlocks)
         {
@@ -125,8 +130,20 @@ public static class SoilReportPrintLayout
         return groups;
     }
 
-    public static double ColumnWidth(SoilReportDocument document, SoilReportBlock block, SoilReportSection section)
+    public static double ColumnWidth(SoilReportDocument document, SoilReportBlock block, SoilReportSection section, double amountFontSize = _amountPrintFontSize)
     {
+        if (section is SoilReportSection.RequiredAmounts or SoilReportSection.BalanceRecommendations)
+        {
+            var values = section == SoilReportSection.RequiredAmounts
+                ? block.Requirements.Select(item => FormatAmount(item.Amount))
+                : block.Recommendations.Select(item => FormatAmount(item.Rate) + (item.Overridden ? " *" : ""))
+                    .Concat(new[] { "Calcium", "Magnesium" }.Select(element => FormatAmount(Contribution(block, element))));
+            // Retain the existing 11 mm minimum. Actual digits, separators, signs and adjustment marks
+            // replace the previous per-character allowance, with the existing cell insets plus 0.6 mm clearance.
+            var insetAndClearance = section == SoilReportSection.RequiredAmounts ? 2 : 2.6;
+            return Math.Min(_pageWidth - _labelWidth, Math.Max(11,
+                values.Select(value => SoilReportAmountTextMetrics.Width(value, amountFontSize)).DefaultIfEmpty(0).Max() + insetAndClearance));
+        }
         // Budget against all displayed measures, including tissue and signs/separators. Varying
         // references wrap beneath the reading, so reserve their longest numeric token too.
         var results = section == SoilReportSection.BlockResults;
@@ -135,11 +152,6 @@ public static class SoilReportPrintLayout
             SoilReportSection.BlockResults => (document.Options.IncludeSoil ? document.Measures.Select(measure => Length(block.Values.GetValueOrDefault(measure.Key), measure.NumberFormat)) : [])
                 .Concat(TissueReportLayout.IncludedSamples(document).Where(sample => sample.SoilLabIds.Contains(block.LabSoilId))
                     .SelectMany(sample => document.Tissue.Measures.Select(measure => Length(sample.Values.GetValueOrDefault(measure.Key), measure.NumberFormat)))),
-            SoilReportSection.RequiredAmounts => block.Requirements.Select(item => Format(item.Amount, "#,##0.##").Length),
-            // Contributions can have more decimal places than the product rates. Reserve the
-            // adjustment marker too, including zero-rate overrides shown beside other blocks.
-            SoilReportSection.BalanceRecommendations => block.Recommendations.Select(item => Format(item.Rate, "#,##0.##").Length + (item.Overridden ? 2 : 0))
-                .Concat(new[] { "Calcium", "Magnesium" }.Select(element => Format(Contribution(block, element), "#,##0.##").Length)),
             _ => throw new ArgumentOutOfRangeException(nameof(section), section, "This section has no block-column print layout.")
         };
         var length = lengths.DefaultIfEmpty(0).Max();
@@ -154,10 +166,21 @@ public static class SoilReportPrintLayout
     {
         var lime = block.Recommendations.FirstOrDefault(item => item.Product.Equals("Lime", StringComparison.OrdinalIgnoreCase))?.Rate ?? 0;
         var dolomite = block.Recommendations.FirstOrDefault(item => item.Product.Equals("Dolomite", StringComparison.OrdinalIgnoreCase))?.Rate ?? 0;
-        return element == "Calcium" ? lime * .38 + dolomite * .2 : dolomite * .1;
+        return Contribution(lime, dolomite, element);
     }
+
+    // The editable draft and saved report must use identical elemental contribution factors.
+    public static double Contribution(double lime, double dolomite, string element) =>
+        element == "Calcium" ? lime * .38 + dolomite * .2 : dolomite * .1;
 
     private static int Length(SoilReportValue? value, string format) =>
         new[] { value?.Value, value?.Minimum, value?.Target, value?.Maximum }.Max(number => Format(number, format).Length);
+    // Rendering, empty-row filtering and column widths share the same displayed-zero rule.
+    // Laboratory readings and explicit before/after figures in adjustment notes use normal formatting.
+    public static string FormatAmount(double? value)
+    {
+        var text = Format(value, "#,##0.##");
+        return text is "0" or "-0" ? "" : text;
+    }
     private static string Format(double? value, string format) => value?.ToString(format, CultureInfo.InvariantCulture) ?? "";
 }

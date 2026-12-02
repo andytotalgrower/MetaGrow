@@ -1,0 +1,20 @@
+/* Shared by application loading cards and DevExpress's built-in loading panels, in either theme. */
+.app-loading-host { display:contents; }
+.app-loading-viewport { position:fixed; inset:0; pointer-events:none; }
+.dxbl-loading-panel .dxbl-loading-panel-container .dxbl-loading-panel-indicator-area,
+.mg-loading-card {
+    flex-direction:column; gap:1rem; width:min(24rem,calc(100vw - 3rem)); max-width:calc(100% - 2rem);
+    box-sizing:border-box; padding:2rem 1.75rem; border:1px solid var(--mg-border); border-top:3px solid var(--mg-link);
+    border-radius:16px; background:var(--mg-surface); color:var(--mg-text); box-shadow:0 1rem 3rem #0004; text-align:center;
+}
+.dxbl-loading-panel .dxbl-loading-panel-container .dxbl-wait-indicator {
+    --dxbl-wait-indicator-size:4rem; --dxbl-wait-indicator-color:var(--mg-link);
+    margin:1rem; border-radius:50%; box-shadow:0 0 0 1rem color-mix(in srgb,var(--mg-link) 12%,var(--mg-surface));
+}
+.dxbl-loading-panel .dxbl-loading-panel-container .dxbl-loading-panel-message {
+    margin:0; max-width:100%; overflow-wrap:anywhere; white-space:pre-line; color:var(--mg-muted); font-size:.9rem; line-height:1.6;
+}
+.dxbl-loading-panel .dxbl-loading-panel-container .dxbl-loading-panel-message::first-line {
+    font-size:1.15rem; font-weight:600; color:var(--mg-text);
+}
+@media print { .dxbl-loading-panel,.app-loading-host { display:none!important; } }

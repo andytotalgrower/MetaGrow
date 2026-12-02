@@ -82,6 +82,11 @@ builder.Services.AddScoped<ReportBrandPreferenceStore>();
 builder.Services.AddScoped<SoilReportSectionPreferenceStore>();
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportDefinitionStore>();
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportService>();
+// Keep the credential and reusable SDK client on the API server; report suggestions use existing revision storage.
+builder.Services.AddSingleton<OpenAiResponseService>();
+builder.Services.AddSingleton<MetaGrow.Api.Services.SoilReports.SoilReportAiReceipts>();
+builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportAiActions>();
+builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportAiRateGrouping>();
 
 var dataProtectionKeysPath = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "keys");
 Directory.CreateDirectory(dataProtectionKeysPath);
@@ -111,6 +116,10 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // Bound paid calls independently from sign-in and report sharing. No request bodies are used as partition keys.
+    options.AddPolicy("soil-report-ai", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 3, QueueLimit = 0 }));
     var permits = builder.Configuration.GetValue("RateLimiting:AuthPermitPerMinute", 10);
     options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
         context.Connection.RemoteIpAddress?.ToString() ?? "unknown",

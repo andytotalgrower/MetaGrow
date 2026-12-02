@@ -13,12 +13,12 @@ namespace MetaGrow.Api.Controllers;
 [ApiController]
 [Route("report-shares")]
 public sealed class ReportSharesController(
-    ApplicationDbContext database,
-    IReportShareTokenService tokens) : ControllerBase
+    ApplicationDbContext _database,
+    IReportShareTokenService _tokens) : ControllerBase
 {
-    private const string StaffRoles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist;
+    private const string _staffRoles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist;
 
-    [Authorize(Roles = StaffRoles)]
+    [Authorize(Roles = _staffRoles)]
     [HttpGet("survey/{surveyId:int}")]
     public async Task<ActionResult<MetaGrowReportShareDto[]>> GetForSurvey(
         int surveyId,
@@ -26,7 +26,7 @@ public sealed class ReportSharesController(
     {
         if (!MetaGrowReportAreas.IsSupported(reportArea)) return BadRequest("Unsupported report area.");
 
-        var shares = await database.ReportShares.AsNoTracking()
+        var shares = await _database.ReportShares.AsNoTracking()
             .Where(share => share.SurveyId == surveyId && share.ReportArea == reportArea.ToLowerInvariant())
             .OrderByDescending(share => share.CreatedUtc)
             .ToListAsync();
@@ -34,7 +34,7 @@ public sealed class ReportSharesController(
         return Ok(shares.Select(share => ToDto(share)).ToArray());
     }
 
-    [Authorize(Roles = StaffRoles)]
+    [Authorize(Roles = _staffRoles)]
     [HttpPost]
     public async Task<ActionResult<MetaGrowReportShareDto>> Create(MetaGrowReportShareCreateRequest request)
     {
@@ -46,14 +46,18 @@ public sealed class ReportSharesController(
 
         if (request.ReportArea.Equals(MetaGrowReportAreas.Soil, StringComparison.OrdinalIgnoreCase))
         {
-            var soil = await database.SoilReportStates.SingleOrDefaultAsync(item => item.SurveyId == request.SurveyId);
-            if (soil?.Status != "Approved" || !request.SoilRevisionId.HasValue || soil.CurrentRevisionId != request.SoilRevisionId)
-                return BadRequest("Only the current approved soil report revision can be shared. Refresh the report first.");
-            // The approved revision remains immutable even if another user starts a later edit while this link is created.
+            var soil = await _database.SoilReportStates.AsNoTracking().SingleOrDefaultAsync(item => item.SurveyId == request.SurveyId);
+            // Every workflow status can be shared, but the link must still identify the saved
+            // revision currently loaded for this survey, rather than a stale or unrelated report.
+            if (soil is null || !request.SoilRevisionId.HasValue || request.SoilRevisionId == Guid.Empty
+                || soil.CurrentRevisionId != request.SoilRevisionId
+                || !await _database.SoilReportRevisions.AnyAsync(item => item.Id == request.SoilRevisionId && item.SurveyId == request.SurveyId))
+                return BadRequest("Only the current saved soil report revision can be shared. Refresh the report first.");
+            // The saved revision remains immutable even if another user starts a later edit while this link is created.
             // Sharing therefore does not invalidate the report editor's optimistic-concurrency version.
         }
 
-        var token = tokens.CreateToken();
+        var token = _tokens.CreateToken();
         var share = new ReportShare
         {
             Id = Guid.NewGuid(),
@@ -61,31 +65,31 @@ public sealed class ReportSharesController(
             SoilRevisionId = request.ReportArea.Equals(MetaGrowReportAreas.Soil, StringComparison.OrdinalIgnoreCase) ? request.SoilRevisionId : null,
             ReportArea = request.ReportArea.ToLowerInvariant(),
             Name = string.IsNullOrWhiteSpace(request.Name) ? $"Survey {request.SurveyId}" : request.Name.Trim(),
-            TokenHash = tokens.HashToken(token),
-            ProtectedToken = tokens.ProtectToken(token),
+            TokenHash = _tokens.HashToken(token),
+            ProtectedToken = _tokens.ProtectToken(token),
             CreatedByUserId = userId,
             CreatedByEmail = email,
             CreatedUtc = DateTime.UtcNow
         };
 
-        database.ReportShares.Add(share);
-        try { await database.SaveChangesAsync(); }
+        _database.ReportShares.Add(share);
+        try { await _database.SaveChangesAsync(); }
         catch (DbUpdateConcurrencyException) { return Conflict("The report changed while creating the link. Refresh before sharing."); }
         return Ok(ToDto(share, token));
     }
 
-    [Authorize(Roles = StaffRoles)]
+    [Authorize(Roles = _staffRoles)]
     [HttpPost("{id:guid}/revoke")]
     public async Task<IActionResult> Revoke(Guid id)
     {
-        var share = await database.ReportShares.SingleOrDefaultAsync(item => item.Id == id);
+        var share = await _database.ReportShares.SingleOrDefaultAsync(item => item.Id == id);
         if (share is null) return NotFound();
         if (share.RevokedUtc is not null) return NoContent();
 
         share.RevokedUtc = DateTime.UtcNow;
         share.RevokedByUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         share.RevokedByEmail = User.FindFirstValue(ClaimTypes.Email) ?? User.Identity?.Name;
-        await database.SaveChangesAsync();
+        await _database.SaveChangesAsync();
         return NoContent();
     }
 
@@ -96,27 +100,39 @@ public sealed class ReportSharesController(
         Guid id,
         MetaGrowReportShareResolveRequest request)
     {
-        var share = await database.ReportShares.AsNoTracking()
+        var share = await _database.ReportShares.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == id && item.RevokedUtc == null);
-        if (share is null || !tokens.TokenMatches(request.Token, share.TokenHash)) return NotFound();
+        if (share is null || !_tokens.TokenMatches(request.Token, share.TokenHash)) return NotFound();
 
         SoilReportDocument? soilDocument = null;
+        SoilReportSectionPreference? soilSections = null;
         if (share.ReportArea == MetaGrowReportAreas.Soil)
         {
-            var revision = await database.SoilReportRevisions.AsNoTracking().SingleOrDefaultAsync(item => item.Id == share.SoilRevisionId && item.SurveyId == share.SurveyId);
-            if (revision is null || !await database.SoilReportAudits.AnyAsync(item => item.RevisionId == revision.Id && item.Action == "approve")) return NotFound();
+            var revision = await _database.SoilReportRevisions.AsNoTracking().SingleOrDefaultAsync(item => item.Id == share.SoilRevisionId && item.SurveyId == share.SurveyId);
+            if (revision is null) return NotFound();
             soilDocument = System.Text.Json.JsonSerializer.Deserialize<SoilReportDocument>(revision.DocumentJson)!;
-            soilDocument.Status = "Approved";
+            // Match the creator's current visibility/order, using the linked revision's original template rather than a later edit's template.
+            var templateId = string.IsNullOrWhiteSpace(revision.SourceJson) ? 0
+                : System.Text.Json.JsonSerializer.Deserialize<SoilReportSource>(revision.SourceJson)?.Template.Settings.TemplateId ?? 0;
+            soilSections = templateId > 0
+                ? await new SoilReportSectionPreferenceStore(_database).GetAsync(share.CreatedByUserId, templateId)
+                : new SoilReportSectionPreference();
+            // Match saved-revision previews: workflow status belongs to this revision's audit,
+            // while its readings, advice and Soil/Tissue choices always come from the frozen snapshot.
+            soilDocument.Status = await _database.SoilReportAudits.Where(item => item.SurveyId == share.SurveyId && item.RevisionId == revision.Id)
+                .OrderByDescending(item => item.Id).Select(item => item.Status).FirstOrDefaultAsync() ?? soilDocument.Status;
             // Public reports contain the result and application notes; internal calculation operands remain staff-only.
             soilDocument.Trace = []; soilDocument.DefinitionSnapshot = [];
             // Matching evidence and staff attribution are internal QA/audit information.
             soilDocument.SampleMatches = [];
             // Tissue matching reasons and confirmer identities are internal audit evidence too.
             soilDocument.Tissue.Matches = [];
+            // Public recipients receive reviewed advice, without internal model or generation evidence.
+            foreach (var action in soilDocument.Actions) action.AiSource = null;
         }
 
         var now = DateTime.UtcNow;
-        var updated = await database.ReportShares
+        var updated = await _database.ReportShares
             .Where(item => item.Id == id && item.RevokedUtc == null)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(item => item.LastViewedUtc, now)
@@ -128,8 +144,9 @@ public sealed class ReportSharesController(
             SurveyId = share.SurveyId,
             ReportArea = share.ReportArea,
             SoilReport = soilDocument,
+            SoilSections = soilSections,
             // Use the creator's current preference only after validating this share token.
-            BrandKey = await new ReportBrandPreferenceStore(database).GetAsync(share.CreatedByUserId)
+            BrandKey = await new ReportBrandPreferenceStore(_database).GetAsync(share.CreatedByUserId)
         });
     }
 
@@ -140,7 +157,7 @@ public sealed class ReportSharesController(
         ReportArea = share.ReportArea,
         Name = share.Name,
         Token = share.RevokedUtc is null
-            ? token ?? tokens.TryUnprotectToken(share.ProtectedToken)
+            ? token ?? _tokens.TryUnprotectToken(share.ProtectedToken)
             : null,
         CreatedUtc = share.CreatedUtc,
         CreatedByEmail = share.CreatedByEmail,

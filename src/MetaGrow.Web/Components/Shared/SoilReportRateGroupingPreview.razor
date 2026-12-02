@@ -1,0 +1,27 @@
+@using MetaGrow.Shared.Models
+
+@* Review notes accompany the inline AI rows; all apply controls live in the existing recommendation table. *@
+<section class="rate-grouping-preview no-print" aria-label="AI rate grouping preview">
+    <div class="preview-heading"><h3>AI Rate Grouping</h3><p>@Batch.Changes.Count highlighted rate changes remaining · kg/ha</p></div>
+    <AppLoadingPanel Visible="Busy" Text="Applying grouped rates…" />
+    @if (Batch.Note.Length > 0) { <p role="status">@Batch.Note</p> }
+    @* Equal note columns reduce scrolling; narrow screens retain the same reading order in one column. *@
+    <div class="preview-notes">
+        @if (Batch.Changes.Count > 0)
+        {
+            <div class="group-summary review-guidance">
+                <p>AI rows show proposed rates below each product, with differences underneath in kg/ha. Use a tick to apply a product row or block column, or Apply All for the remaining changes. Each apply saves a new revision; existing key actions are kept and should be reviewed against the new rates. Elemental contributions update when rates are applied. Target correction and actual costs have not been recalculated.</p>
+                <div class="change-legend"><span class="rate-up">↑ Increase</span><span class="rate-down">↓ Decrease</span></div>
+            </div>
+        }
+        @foreach (var product in Batch.Products)
+        {
+            <div class="group-summary"><strong>@product.Product — @product.Crop</strong><span>Original AI proposal: @product.OriginalBands → @product.GroupedBands application rates</span><p>@product.Explanation</p></div>
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public SoilReportAiRateGroupingBatch Batch { get; set; } = default!;
+    [Parameter] public bool Busy { get; set; }
+}

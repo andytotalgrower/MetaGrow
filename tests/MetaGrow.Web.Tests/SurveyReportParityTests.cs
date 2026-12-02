@@ -449,7 +449,7 @@ public class SurveyReportParityTests
         Assert.Equal(expectedPages, await CountPrintedPages(html, Path.GetFullPath(Path.GetTempPath())));
     }
 
-    private static async Task<int> CountPrintedPages(string html, string temporaryRoot)
+    internal static async Task<int> CountPrintedPages(string html, string temporaryRoot)
     {
         var directory = Path.Combine(temporaryRoot, "metagrow-print-test-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);

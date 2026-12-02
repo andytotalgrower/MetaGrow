@@ -32,10 +32,7 @@
 
     @if (_loading)
     {
-        <div class="approval-state" role="status">
-            <DxWaitIndicator Visible="true" />
-            <span>Checking approval queues...</span>
-        </div>
+        <AppLoadingPanel Text="Checking approval queues..." />
     }
     else
     {
@@ -81,7 +78,7 @@
                             @if (_busyApprovalId == approval.Id)
                             {
                                 <span class="approval-progress" role="status" aria-live="polite">
-                                    <DxWaitIndicator Visible="true" />
+                                    <AppLoadingPanel Text="@_busyMessage" />
                                     <span>@_busyMessage</span>
                                 </span>
                             }

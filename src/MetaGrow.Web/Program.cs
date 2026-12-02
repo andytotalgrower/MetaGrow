@@ -23,6 +23,8 @@ builder.Configuration.AddMetagenSharedSettings();
 builder.Host.UseSerilog();
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddDevExpressBlazor(options => options.SizeMode = DevExpress.Blazor.SizeMode.Medium);
+// Coordinate overlapping loading states within this user's circuit without sharing state across users.
+builder.Services.AddScoped<AppLoadingState>();
 
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>

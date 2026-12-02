@@ -9,7 +9,7 @@
 <section class="soil-template-picker">
     @if (ShowHeading) { <h3>Report templates</h3> }
     <p>Use one calculation template for every soil block in this survey. Each block’s survey crop controls crop-specific notes. Select tissue targets separately for each crop; template names do not need to match.</p>
-    @if (_busy) { <div role="status"><DxWaitIndicator Visible="true" /> Loading or saving report settings…</div> }
+    @if (_busy) { <AppLoadingPanel Text="Loading or saving report settings…" /> }
     @if (_error.Length > 0) { <p role="alert">@_error</p><DxButton Text="Retry" Click="Load" Enabled="@(!_busy)" /> }
     @if (_choices is not null)
     {

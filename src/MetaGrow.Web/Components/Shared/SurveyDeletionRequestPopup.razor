@@ -7,7 +7,7 @@
     <BodyContentTemplate>
         @if (_loading)
         {
-            <div class="loading-state"><DxWaitIndicator Visible="true" /> Loading deletion impact…</div>
+            <AppLoadingPanel Text="Loading deletion impact…" />
         }
         else if (!string.IsNullOrWhiteSpace(_error))
         {

@@ -16,10 +16,7 @@
 <div class="banana-report survey-print-report @(Print ? "print-layout" : string.Empty) @(_photoPrintLayout != ReportPhotoPrinting._none ? "include-print-photos" : string.Empty)">
     @if (_loading)
     {
-        <div class="report-loading" role="status">
-            <DxWaitIndicator Visible="true" />
-            <span>Building banana survey report...</span>
-        </div>
+        <AppLoadingPanel Text="Building banana survey report..." />
     }
     else if (_report is null)
     {

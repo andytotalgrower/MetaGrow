@@ -11,7 +11,7 @@ public sealed record SoilReportActor(string Id, string Email, bool IsAdmin);
 
 /// <summary>Owns the report lifecycle in MetaGrow. Every mutation saves its audit in the same transaction.</summary>
 public sealed partial class SoilReportService(ApplicationDbContext _database, ITgsApiService _tgs,
-    SoilReportDefinitionStore _definitions, ILogger<SoilReportService> _logger)
+    SoilReportDefinitionStore _definitions, ILogger<SoilReportService> _logger, SoilReportAiReceipts? _aiReceipts = null)
 {
     public async Task<SoilReportSettings> Settings(int surveyId, string token = "")
     {
@@ -125,6 +125,9 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
         {
             var old = Deserialize<SoilReportDocument>(previous.DocumentJson);
             document.Actions = old.Actions; document.Options = old.Options;
+            // Copied AI advice must be explicitly reviewed after its supporting calculation changes.
+            if (old.Actions.Any(action => action.AiSource is not null && action.AiSource.InputHash != document.InputHash))
+                document.Warnings.Add("Previously AI-assisted key actions were based on earlier inputs. Review all carried-forward advice against this calculation.");
             // Old rate overrides must be reviewed after new lab data/rules. Keep their prior revision accessible.
             if (old.Blocks.Any(block => block.Excluded || block.Recommendations.Any(item => item.Overridden)))
                 document.Warnings.Add("Inputs changed. Previous rate overrides and block exclusions remain in revision history and must be reviewed again for this calculation.");
@@ -142,19 +145,31 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
     {
         var state = await State(surveyId);
         CheckExpected(state, edit.ExpectedRevisionId, edit.ExpectedVersion);
-        if (state.Status is not ("Editing" or "Ready for QA")) throw new ArgumentException("Return the report to editing before changing recommendations.");
         var previousStatus = state.Status;
         var current = (await Current(state))!;
         var document = Deserialize<SoilReportDocument>(current.DocumentJson);
+        // Saving an AI draft for an empty submitted report withdraws it from QA into a NEW revision.
+        // Provenance is authenticated below before any workflow state or database content is changed.
+        var withdrawEmptyQa = state.Status == "Awaiting QA" && document.Actions.Count == 0
+            && edit.Actions?.Any(action => action?.AiSource is not null) == true;
+        if (state.Status is not ("Editing" or "Ready for QA") && !withdrawEmptyQa)
+            throw new ArgumentException("Return the report to editing before changing recommendations.");
         var source = Deserialize<SoilReportSource>(current.SourceJson);
         var previousOptions = document.Options;
         var previousReviewContent = ReviewContent(document);
         ApplyEdit(document, source, edit);
+        ValidateAiReview(document, edit, current.DocumentJson, actor.Id);
         var reason = EditReason(edit.Reason, previousOptions, previousReviewContent, document);
         var revision = AddRevision(state, source, document, actor);
+        if (withdrawEmptyQa)
+        {
+            state.Status = "Editing";
+            AddAudit(state, actor, "return", "Returned from peer QA to review automatically drafted key actions. The new revision must be submitted for peer QA again.", previousStatus);
+        }
         // Saving the agronomist's review produces a preview; only a separate action sends it to peer QA.
         state.Status = "Ready for QA";
         AddAudit(state, actor, "edit", reason, previousStatus);
+        AuditAiAcceptance(state, document, current.DocumentJson, actor);
         await _database.SaveChangesAsync();
         return await Workspace(state, revision, actor);
     }

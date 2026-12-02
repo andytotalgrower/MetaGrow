@@ -19,7 +19,7 @@
             <DxButton Text="Reload definitions" RenderStyle="ButtonRenderStyle.Secondary" Click="Load" />
         }
     </header>
-    @if (_busy) { <div class="loading" role="status"><DxWaitIndicator Visible="true" /><span>Loading or saving definitions…</span></div> }
+    @if (_busy) { <AppLoadingPanel Text="Loading or saving definitions…" /> }
     @if (_definitions is null)
     {
         @if (!_busy) { <p role="alert">Definitions could not be loaded. Select Reload definitions to try again.</p> }
@@ -118,7 +118,7 @@
         <label class="reason-label" for="definition-change-reason">Reason for change</label>
         <DxMemo InputId="definition-change-reason" @bind-Text="_reason" BindValueMode="BindValueMode.OnInput" Rows="2" MaxLength="500" Enabled="@(!_busy)" />
         @if (!string.IsNullOrEmpty(_error)) { <p role="alert" class="error">@_error</p> }
-        @if (_busy) { <DxWaitIndicator Visible="true" /> }
+        @if (_busy) { <AppLoadingPanel Text="Saving definitions…" /> }
     </BodyContentTemplate>
     <FooterContentTemplate>
         <DxButton Text="@(_deleting ? "Delete" : "Save change")" RenderStyle="@(_deleting ? ButtonRenderStyle.Danger : ButtonRenderStyle.Primary)" Enabled="@(!_busy && !string.IsNullOrWhiteSpace(_reason))" Click="Save" />

@@ -44,7 +44,7 @@
 
     @if (_loading)
     {
-        <div class="loading-state"><DxWaitIndicator Visible="true" /><span>Checking farm names...</span></div>
+        <AppLoadingPanel Text="Checking farm names..." />
     }
     else if (string.IsNullOrWhiteSpace(_error))
     {
@@ -495,7 +495,7 @@
         _deletionRequests.FirstOrDefault(request => request.PropertyId == propertyId);
 
     private RenderFragment DeletionProgress() => @<span class="deletion-progress" role="status" aria-live="polite">
-        <DxWaitIndicator Visible="true" />
+        <AppLoadingPanel Text="@_deletionProgressText" />
         <span>@_deletionProgressText</span>
     </span>;
 

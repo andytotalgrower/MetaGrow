@@ -16,7 +16,7 @@
                       RenderStyle="@(MergeComplete ? ButtonRenderStyle.Primary : ButtonRenderStyle.Secondary)"
                       RenderStyleMode="@(MergeComplete ? ButtonRenderStyleMode.Contained : ButtonRenderStyleMode.Outline)"
                       Enabled="@(!_busy)" Click="CloseAsync" />
-            @if (_busy) { <DxWaitIndicator Visible="true" /> }
+            @if (_busy) { <AppLoadingPanel Text="Processing the selected farms…" /> }
             @if (_session is not null)
             {
                 <span role="status">@(MergeComplete ? "All selected farms merged successfully" : $"{CompletedCount} completed · {RemainingCount} remaining")</span>

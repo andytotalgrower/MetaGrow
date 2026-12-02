@@ -14,17 +14,14 @@
     <section class="card-panel" aria-label="Template report defaults" aria-busy="@(_busy ? "true" : "false")">
         <label for="report-default-template">Soil template</label>
         <DxComboBox Id="report-default-template" Data="_templates" TData="SoilTemplateSummary" TValue="int" Value="_templateId" ValueChanged="SelectTemplate" TextFieldName="TemplateName" ValueFieldName="TemplateId" NullText="Choose a soil template" SearchMode="ListSearchMode.AutoSearch" SearchFilterCondition="ListSearchFilterCondition.Contains" Enabled="@(!_busy)" />
-        @if (_busy) { <div class="loading" role="status"><DxWaitIndicator Visible="true" /><span>Loading or saving defaults…</span></div> }
+        @if (_busy) { <AppLoadingPanel Text="Loading or saving defaults…" /> }
         @if (_error.Length > 0) { <p class="error" role="alert">@_error</p><DxButton Text="Reload" Click="Reload" Enabled="@(!_busy)" /> }
         @if (_draft is not null)
         {
             <div class="section-choices">
-                @foreach (var section in SoilReportSectionPreference.Sections)
-                {
-                    <DxCheckBox CheckType="CheckType.Switch" Checked="_draft.Preference.Includes(section.Key)" CheckedChanged="@((bool include) => _draft.Preference.SetIncluded(section.Key, include))" Enabled="@(!_busy)">@section.Label</DxCheckBox>
-                }
+                <SoilReportSectionChoices Value="_draft.Preference" Enabled="@(!_busy)" />
             </div>
-            <p>Unavailable sections are omitted automatically. Standard defaults include all main sections and leave individual block details off.</p>
+            <p>Use the arrows to set the template's default section order. The cover stays first. Sugarcane N and P inputs remain mandatory on sugarcane reports. Unavailable sections are omitted automatically.</p>
             <div class="buttons">
                 <DxButton Text="Restore standard defaults" RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => _draft.Preference = new())" Enabled="@(!_busy)" />
                 <DxButton Text="Save template defaults" Click="Save" Enabled="@(!_busy && _error.Length == 0 && _draft.Preference.IsValid)" />

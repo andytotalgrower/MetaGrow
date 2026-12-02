@@ -9,7 +9,7 @@
     <BodyContentTemplate>
         <div class="matching-body">
             <p>Check each laboratory result against its collected sample. Block matches are suggested automatically; references and barcodes are optional. A sample can be used only once.</p>
-            @if (_busy) { <div class="matching-progress" role="status"><DxWaitIndicator Visible="true" /> Loading or saving sample matches…</div> }
+            @if (_busy) { <AppLoadingPanel Text="Loading or saving sample matches…" /> }
             @if (_error.Length > 0) { <div class="matching-error" role="alert">@_error <DxButton Text="Reload matches" RenderStyle="ButtonRenderStyle.Secondary" Click="Load" Enabled="@(!_busy)" /></div> }
             @if (_session is { } session)
             {

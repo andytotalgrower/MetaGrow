@@ -65,7 +65,7 @@
     @if (_loading)
     {
         <div class="weather-status" role="status">
-            <DxWaitIndicator Visible="true" />
+            <AppLoadingPanel Text="@(_recipientId.HasValue ? "Loading weather history…" : "Loading regions…")" />
             <span>@(_recipientId.HasValue ? "Loading weather history…" : "Loading regions…")</span>
         </div>
     }
@@ -180,10 +180,7 @@
                     <summary>Daily averages by crop season</summary>
                     @if (_pendingDateChange is not null)
                     {
-                        <div class="weather-status" role="status">
-                            <DxWaitIndicator Visible="true" />
-                            <span>Updating seasonal averages…</span>
-                        </div>
+                        <AppLoadingPanel Text="Updating seasonal averages…" />
                     }
                     else
                     {
@@ -246,10 +243,7 @@
                     <summary>@(period.Key == 7 ? "Daily averages and yield by financial year" : "Daily averages and yield by reporting year")</summary>
                     @if (_pendingDateChange is not null)
                     {
-                        <div class="weather-status" role="status">
-                            <DxWaitIndicator Visible="true" />
-                            <span>Updating reporting year averages…</span>
-                        </div>
+                        <AppLoadingPanel Text="Updating reporting year averages…" />
                     }
                     else
                     {
@@ -293,10 +287,7 @@
         {
             @if (_exporting)
             {
-                <div class="weather-status" role="status">
-                    <DxWaitIndicator Visible="true" />
-                    <span>Exporting weather data…</span>
-                </div>
+                <AppLoadingPanel Text="Exporting weather data…" />
             }
             <div class="weather-grid">
                 <DxGrid @ref="_grid" @key="_results" Data="@_results" KeyFieldName="@nameof(WeatherDay.Date)"

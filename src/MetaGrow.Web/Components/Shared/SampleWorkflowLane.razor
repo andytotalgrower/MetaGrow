@@ -50,7 +50,7 @@
             <div>
                 @if (Busy)
                 {
-                    <span class="lane-busy"><DxWaitIndicator Visible="true" /> Updating...</span>
+                    <span class="lane-busy"><AppLoadingPanel Text="Updating survey status…" /> Updating...</span>
                 }
                 else if (ForwardAction is not null)
                 {

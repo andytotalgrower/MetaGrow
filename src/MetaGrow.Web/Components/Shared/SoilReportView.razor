@@ -1,8 +1,8 @@
 @using MetaGrow.Shared.Models
 
-@* Continuous screen tables and paginated portrait output share the same saved report content. *@
+@* Continuous screen tables and automatically oriented print pages share the same saved report content. *@
 <div class="online-report">
-    <SoilReportContent Document="Document" BrandKey="@BrandKey" IncludePrintFooter="IncludePrintFooter" Sections="Sections" />
+    <SoilReportContent Document="Document" BrandKey="@BrandKey" IncludePrintFooter="IncludePrintFooter" Sections="Sections" CanEditRecommendations="CanEditRecommendations" EditRecommendations="EditRecommendations" RecommendationsEditor="RecommendationsEditor" CanGroupRecommendations="CanGroupRecommendations" GroupRecommendations="GroupRecommendations" RateGroupingBatch="RateGroupingBatch" RateGroupingBusy="RateGroupingBusy" ApplyRateGrouping="ApplyRateGrouping" CanSuggestKeyActions="CanSuggestKeyActions" SuggestKeyActions="SuggestKeyActions" KeyActionDraft="KeyActionDraft" />
 </div>
 <div class="printed-report" aria-hidden="true" inert>
     <SoilReportContent Document="Document" BrandKey="@BrandKey" IncludePrintFooter="IncludePrintFooter" Sections="Sections" PrintLayout="true" />
@@ -13,4 +13,19 @@
     [Parameter] public string? BrandKey { get; set; }
     [Parameter] public SoilReportSectionPreference? Sections { get; set; }
     [Parameter] public bool IncludePrintFooter { get; set; } = true;
+    // Only the authenticated staff host supplies these hooks; public shares and print stay read-only.
+    [Parameter] public bool CanEditRecommendations { get; set; }
+    [Parameter] public EventCallback EditRecommendations { get; set; }
+    [Parameter] public RenderFragment? RecommendationsEditor { get; set; }
+    // Grouping is an authenticated online preview; the printed copy and public callers receive none of these hooks.
+    [Parameter] public bool CanGroupRecommendations { get; set; }
+    [Parameter] public EventCallback GroupRecommendations { get; set; }
+    [Parameter] public SoilReportAiRateGroupingBatch? RateGroupingBatch { get; set; }
+    [Parameter] public bool RateGroupingBusy { get; set; }
+    [Parameter] public EventCallback<SoilReportRateGroupingSelection> ApplyRateGrouping { get; set; }
+    // The summary shortcut opens the same staff review popup; the printed copy receives no editing hooks.
+    [Parameter] public bool CanSuggestKeyActions { get; set; }
+    [Parameter] public EventCallback SuggestKeyActions { get; set; }
+    // Unsaved generated actions are an online preview only; printing and shares use the immutable saved revision.
+    [Parameter] public List<SoilReportAction>? KeyActionDraft { get; set; }
 }

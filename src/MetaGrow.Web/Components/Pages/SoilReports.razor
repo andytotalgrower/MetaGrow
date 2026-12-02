@@ -18,7 +18,7 @@
         <div class="filter-heading"><h2 id="soil-report-filter-heading">Filter reports</h2><p>Results update automatically when you change the status.</p></div>
         <div class="filter-field"><label for="soil-report-status">Report status</label><DxComboBox InputId="soil-report-status" Data="_statuses" @bind-Value="_status" @bind-Value:after="Load" AllowUserInput="false" Enabled="@(!_busy)" /></div>
     </section>
-    @if (_busy) { <div class="loading-state" role="status"><DxWaitIndicator Visible="true" /><span>Loading soil and tissue reports…</span></div> }
+    @if (_busy) { <AppLoadingPanel Text="Loading soil and tissue reports…" /> }
     else if (_error.Length > 0)
     {
         <div class="error-state" role="alert"><span>@_error</span><DxButton Text="Retry" Click="Load" RenderStyle="ButtonRenderStyle.Secondary" /></div>

@@ -1,0 +1,27 @@
+/* Keep evidence and explicit acceptance within the existing themed agronomist review flow. */
+.ai-actions { display:grid; gap:.65rem; min-width:0; }
+.ai-tools { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
+/* Reuse the existing check glyph twice to distinguish bulk acceptance without adding another icon library. */
+.ai-tools ::deep .ai-accept-all-icon { width:1.5em; }
+.ai-tools ::deep .ai-accept-all-icon::before { position:relative; left:-.2em; }
+.ai-tools ::deep .ai-accept-all-icon::after { content:"\e033"; position:absolute; left:.4em; top:0; }
+/* Use Bootstrap-like info cyan explicitly, since the active theme's semantic colours can vary. */
+.ai-tools ::deep .ai-accept-button,.ai-proposal-heading ::deep .ai-accept-button {
+    --dxbl-btn-bg:#0dcaf0; --dxbl-btn-color:#083344; --dxbl-btn-border-color:#0dcaf0;
+    --dxbl-btn-hover-bg:#31d2f2; --dxbl-btn-hover-color:#083344; --dxbl-btn-hover-border-color:#25cff2;
+    --dxbl-btn-active-bg:#3dd5f3; --dxbl-btn-active-color:#083344; --dxbl-btn-active-border-color:#25cff2;
+}
+.ai-tools ::deep .ai-accept-button:disabled,.ai-proposal-heading ::deep .ai-accept-button:disabled { opacity:.45; }
+.ai-actions > p,.ai-proposal p { margin:0; }
+.ai-actions > p,.ai-actions > small { color:var(--mg-muted); }
+.ai-guidance { font-size:.85rem; line-height:1.55; }
+.ai-proposal { display:grid; gap:.65rem; padding:.8rem; background:var(--mg-surface-muted); border:1px solid var(--mg-border); border-radius:8px; overflow-wrap:anywhere; }
+.ai-proposal-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:.75rem; }
+.ai-proposal h4 { font-size:.95rem; margin:0; }
+.ai-proposal-heading h4 { flex:1; min-width:0; align-self:center; }
+.ai-proposal-heading ::deep .ai-accept-action { flex:0 0 auto; width:2rem; min-height:2rem; }
+.ai-advice { white-space:pre-line; }
+.ai-proposal details { font-size:.85rem; color:var(--mg-muted); }
+.ai-proposal summary { cursor:pointer; }
+.ai-proposal ::deep button { justify-self:start; }
+.ai-warning { padding:.6rem; border-left:3px solid var(--mg-warning-text); background:var(--mg-surface-muted); }

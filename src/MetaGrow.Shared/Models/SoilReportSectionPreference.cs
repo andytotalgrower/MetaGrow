@@ -21,17 +21,37 @@ public sealed class SoilReportSectionPreference
     public static IReadOnlyList<(SoilReportSection Key, string Label)> Sections => _sections;
     // The standard report includes every main section; individual detail pages are optional.
     public List<SoilReportSection> HiddenSections { get; set; } = [SoilReportSection.IndividualBlockDetails];
+    // Older preference JSON has no order: its initializer retains the established report sequence.
+    public List<SoilReportSection> SectionOrder { get; set; } = _sections.Select(section => section.Key).ToList();
 
-    public bool Includes(SoilReportSection section) => !HiddenSections.Contains(section);
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<SoilReportSection> OrderedSections => new[] { SoilReportSection.Cover }
+        .Concat(SectionOrder.Where(section => section != SoilReportSection.Cover && Enum.IsDefined(section)))
+        .Concat(_sections.Select(section => section.Key)).Distinct().ToArray();
+
+    // The cover is mandatory and always first, including previously saved preferences that hid it.
+    public bool Includes(SoilReportSection section) => section == SoilReportSection.Cover || !HiddenSections.Contains(section);
     public void SetIncluded(SoilReportSection section, bool include)
     {
         HiddenSections.RemoveAll(item => item == section);
-        if (!include) HiddenSections.Add(section);
+        if (!include && section != SoilReportSection.Cover) HiddenSections.Add(section);
+    }
+
+    public void Move(SoilReportSection section, int direction)
+    {
+        var order = OrderedSections.ToList();
+        var index = order.IndexOf(section);
+        var target = index + Math.Sign(direction);
+        if (section == SoilReportSection.Cover || index < 1 || target < 1 || target >= order.Count) return;
+        (order[index], order[target]) = (order[target], order[index]);
+        SectionOrder = order;
     }
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsValid => HiddenSections is not null && HiddenSections.All(Enum.IsDefined)
-        && Enum.GetValues<SoilReportSection>().Any(Includes);
+        && _sections.Any(section => !HiddenSections.Contains(section.Key))
+        && SectionOrder is not null && SectionOrder.All(Enum.IsDefined)
+        && SectionOrder.Count == SectionOrder.Distinct().Count();
 }
 
 /// <summary>Versioned shared defaults prevent a stale manager screen from overwriting a newer save.</summary>

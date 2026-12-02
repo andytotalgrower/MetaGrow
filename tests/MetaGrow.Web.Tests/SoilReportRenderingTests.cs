@@ -35,7 +35,7 @@ public sealed class SoilReportRenderingTests
         var html = await Render(report);
         Assert.Equal(title, report.Title); Assert.Equal(fileLabel, report.FileMaterialLabel);
         foreach (var phrase in new[] { "soil samples reported", "Dynamic measure 1", "Theoretical Elemental Requirements", "Soil Balance Recommendations",
-            "Historical Farm Averages", "Sugarcane Allowable Inputs", "Soil-only application advice", "Soil-only calculation warning", "Soil cropping", "12341" })
+            "Historical Farm Averages", "Sugarcane Allowable Inputs", "Soil-only application advice", "Soil-only calculation warning", "12341" })
             Assert.Equal(soil, html.Contains(phrase, StringComparison.Ordinal));
         foreach (var phrase in new[] { "tissue sample reported", "Tissue nitrogen %", "TISSUE-200", "Foliar targets", "class=\"detail-tissue\"", "Tissue results are pending" })
             Assert.Equal(tissue, html.Contains(phrase, StringComparison.Ordinal));
@@ -147,6 +147,8 @@ public sealed class SoilReportRenderingTests
         Assert.True(cover.IndexOf("agronomist@example.test", StringComparison.Ordinal) < cover.IndexOf("0400 000 000", StringComparison.Ordinal));
         Assert.Contains("Ready for QA — this report has not completed QA.", cover);
         Assert.Contains("15 September 2026", cover);
+        Assert.Single(Regex.Matches(cover, "September 2026"));
+        Assert.True(cover.IndexOf("cover-crops", StringComparison.Ordinal) < cover.IndexOf("cover-description", StringComparison.Ordinal));
         // Variable actions and warnings remain after the separate cover, with all saved advice intact.
         Assert.DoesNotContain("Tailored action heading", cover);
         Assert.Contains("Tailored action heading", html);
@@ -168,10 +170,10 @@ public sealed class SoilReportRenderingTests
         var html = await Render(report);
         var summary = Regex.Match(html, "<section class=\"block-summary\".*?</section>", RegexOptions.Singleline).Value;
         Assert.Matches("<strong[^>]*>5</strong> blocks included", summary);
-        Assert.Equal(5, Regex.Matches(summary, "<li[ >]").Count);
+        Assert.Contains("East, East, Older north, Older south, West", summary);
         Assert.DoesNotContain("Excluded", summary);
-        Assert.Single(Regex.Matches(summary, ">West</li>"));
-        Assert.Equal(2, Regex.Matches(summary, ">East</li>").Count); // Equal labels do not merge separate saved blocks.
+        Assert.Single(Regex.Matches(summary, "West"));
+        Assert.Equal(2, Regex.Matches(summary, "East").Count); // Equal labels do not merge separate saved blocks.
         Assert.Contains("Older north", summary); Assert.Contains("Older south", summary);
         Assert.True(html.IndexOf("block-summary", StringComparison.Ordinal) < html.IndexOf(">Key Actions</h3>", StringComparison.Ordinal));
     }
@@ -242,7 +244,7 @@ public sealed class SoilReportRenderingTests
         Assert.Contains("Dynamic measure 21", matrices[3]);
         Assert.DoesNotContain("Dynamic measure 1</span>", matrices[3]);
         var summary = Regex.Match(html, "<section class=\"block-summary\".*?</section>", RegexOptions.Singleline).Value;
-        Assert.Equal(28, Regex.Matches(summary, "<li[ >]").Count);
+        Assert.Equal(28, Regex.Matches(summary, "Paged block [0-9]+").Count);
         Assert.Contains("Paged block 28", summary); // The introduction must not truncate larger surveys either.
         await ExportPreview(html, "soil-report-many-blocks.html");
     }
@@ -570,7 +572,7 @@ public sealed class SoilReportRenderingTests
         Assert.Contains(">Block Results</h2>", html);
         foreach (var title in new[] { "Report Summary", "Status Overview", "Theoretical Elemental Requirements", "Soil Balance Recommendations", "Notes And Application Guidance", "Block Detail" })
             Assert.DoesNotContain($">{title}</h2>", html);
-        Assert.DoesNotContain("cover-sheet", html);
+        Assert.Contains("cover-sheet", html);
         Assert.Equal(before, JsonSerializer.Serialize(report));
         // Each available top-level section can also be selected on its own.
         report.History.Add(new() { Date = new(2024, 9, 15), SurveyId = 98 });
@@ -580,7 +582,7 @@ public sealed class SoilReportRenderingTests
             preference.HiddenSections = Enum.GetValues<SoilReportSection>().Where(item => item != section).ToList();
             var selected = await Render(report, print, preference);
             Assert.Contains("class=\"soil-sheet", selected);
-            Assert.Equal(section == SoilReportSection.Cover, selected.Contains("cover-sheet"));
+            Assert.Contains("cover-sheet", selected);
             Assert.Equal(section == SoilReportSection.BlockResults, selected.Contains(">Block Results</h2>"));
         }
     }
@@ -600,7 +602,7 @@ public sealed class SoilReportRenderingTests
         var resultPage = Regex.Matches(html, "<section class=\"soil-sheet\"[^>]*>.*?</section>", RegexOptions.Singleline)
             .Select(match => match.Value).First(section => section.Contains(">Block Results</h2>"));
         Assert.DoesNotContain("Survey 100", resultPage);
-        Assert.Contains("Crop: Sugarcane", html);
+        Assert.Matches("class=\"report-crops\"[^>]*>Sugarcane</p>", html);
         Assert.True(Regex.Matches(resultHead, "class=\"block-heading\"").Count > 4);
         var requiredHead = Regex.Match(html, "<table class=\"block-amounts requirements-table\".*?</thead>", RegexOptions.Singleline).Value;
         Assert.True(Regex.Matches(requiredHead, "class=\"block-heading\"").Count > 6);
@@ -646,12 +648,177 @@ public sealed class SoilReportRenderingTests
         Assert.Single(Regex.Matches(html, ">Block Results</h2>"));
         Assert.Equal(blockCount, Regex.Matches(table, "class=\"block-heading\"").Count);
         foreach (var measure in report.Measures) Assert.Contains($">{measure.Label}</th>", table);
-        Assert.Contains("Crop: Sugarcane", html);
+        Assert.Matches("class=\"report-crops\"[^>]*>Sugarcane</p>", html);
         Assert.DoesNotContain("Sugarcane</small>", table);
         Assert.DoesNotContain("12341</small>", table);
         Assert.Contains("12341", table); // The sample identity remains available in its heading tooltip.
         Assert.Equal(before, JsonSerializer.Serialize(report));
         await ExportPreview(html, $"soil-report-screen-{measureCount}.html");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Only_amount_sections_use_landscape_when_it_saves_a_page(bool print)
+    {
+        var report = Example();
+        var original = report.Blocks[0];
+        report.Blocks = Enumerable.Range(1, 16).Select(index =>
+        {
+            var block = JsonSerializer.Deserialize<SoilReportBlock>(JsonSerializer.Serialize(original))!;
+            block.LabSoilId = index; block.Name = "Block " + index;
+            block.Requirements = block.Requirements.Take(8).ToList(); return block;
+        }).ToList();
+        var before = JsonSerializer.Serialize(report);
+        var html = await Render(report, print);
+        var landscape = Regex.Matches(html, "<section class=\"soil-sheet amount-sheet landscape-sheet\"[^>]*>.*?</section>", RegexOptions.Singleline);
+        Assert.Equal(2, landscape.Count);
+        Assert.Contains(">Theoretical Elemental Requirements</h2>", landscape[0].Value);
+        Assert.Contains(">Soil Balance Recommendations</h2>", landscape[1].Value);
+        Assert.Contains("@page soil-landscape { size: A4 landscape", html);
+        Assert.Contains("size: A4 portrait", html);
+        Assert.Contains("width: 238mm", html); // The landscape footer uses the wider sheet too.
+        Assert.Equal(before, JsonSerializer.Serialize(report));
+        await ExportPreview(html, print ? "soil-report-mixed-print.html" : "soil-report-mixed-screen.html");
+    }
+
+    [ChromeTheory]
+    [InlineData(false, 3)]
+    [InlineData(true, 5)]
+    public async Task Mixed_orientation_printing_has_no_blank_app_shell_boundary_pages(bool portraitEnds, int expectedPages)
+    {
+        var report = Example();
+        var original = report.Blocks[0];
+        report.Blocks = Enumerable.Range(1, 16).Select(index =>
+        {
+            var block = JsonSerializer.Deserialize<SoilReportBlock>(JsonSerializer.Serialize(original))!;
+            block.LabSoilId = index; block.Name = "Block " + index;
+            block.Requirements = block.Requirements.Take(8).ToList(); return block;
+        }).ToList();
+        var visible = new List<SoilReportSection> { SoilReportSection.RequiredAmounts, SoilReportSection.BalanceRecommendations };
+        if (portraitEnds) visible.AddRange([SoilReportSection.Summary, SoilReportSection.Notes]);
+        var preference = new SoilReportSectionPreference { HiddenSections = Enum.GetValues<SoilReportSection>().Except(visible).ToList() };
+        var content = await Render(report, true, preference);
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root is not null && !Directory.Exists(Path.Combine(root.FullName, "src", "MetaGrow.Web"))) root = root.Parent;
+        Assert.NotNull(root);
+        var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
+        var css = await File.ReadAllTextAsync(Path.Combine(root.FullName, "src", "MetaGrow.Web", "obj", configuration, "net10.0", "scopedcss", "bundle", "MetaGrow.Web.styles.css"));
+        // A tiny app-shell inset exposes Chromium's otherwise invisible unnamed boundary pages.
+        var html = "<!doctype html><html><head><style>body{margin:0;font:12px Arial}.app-shell{padding:1px 0}" + css
+            + "</style></head><body><main class='app-shell'><div class='printed-report'>" + content + "</div></main></body></html>";
+        Assert.Equal(expectedPages, await SurveyReportParityTests.CountPrintedPages(html, Path.GetFullPath(Path.GetTempPath())));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Zero_amount_rows_are_hidden_in_screen_and_print_without_losing_adjustment_explanations(bool print)
+    {
+        var report = Example(); report.Blocks = report.Blocks.Take(2).ToList();
+        foreach (var block in report.Blocks)
+        {
+            block.Requirements.ForEach(item => item.Amount = 0);
+            block.Recommendations = [new() { Product = "Lime", CalculatedRate = 100, Rate = 0,
+                Overridden = true, Reason = "Application removed after review." }];
+        }
+        var sections = new SoilReportSectionPreference { HiddenSections = Enum.GetValues<SoilReportSection>()
+            .Except([SoilReportSection.RequiredAmounts, SoilReportSection.BalanceRecommendations]).ToList() };
+        var before = JsonSerializer.Serialize(report);
+        var empty = await Render(report, print, sections);
+        Assert.Contains("No theoretical elemental requirements.", empty);
+        Assert.Contains("No balancing products recommended.", empty);
+        Assert.DoesNotContain("<table class=\"block-amounts", empty);
+        Assert.Contains("Application removed after review.", empty);
+        Assert.Equal(before, JsonSerializer.Serialize(report));
+        // One block's non-zero amount keeps its entire row, while other all-zero rows disappear.
+        report.Blocks[1].Requirements[0].Amount = 5;
+        report.Blocks[1].Recommendations[0].Rate = 100;
+        var populated = await Render(report, print, sections);
+        Assert.Contains(">Dynamic measure 1</th>", populated);
+        Assert.DoesNotContain(">Dynamic measure 2</th>", populated);
+        Assert.Contains(">Calcium added</th>", populated);
+        Assert.DoesNotContain(">Magnesium added</th>", populated);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sugarcane_inputs_are_mandatory_despite_hidden_personal_or_template_preferences(bool print)
+    {
+        var report = Example(); report.Blocks = report.Blocks.Take(2).ToList();
+        report.Options.ShowSugarInputs = false;
+        report.Blocks[0].Crop = "Sugarcane";
+        report.Blocks[0].SugarInputs = [new() { Nutrient = "Nitrogen", Stage = "Plant", Amount = 150 },
+            new() { Nutrient = "Phosphorus", Stage = "Plant", Amount = 20 }];
+        var preference = new SoilReportSectionPreference { HiddenSections = [SoilReportSection.SugarInputs] };
+        var before = JsonSerializer.Serialize(report);
+        var html = await Render(report, print, preference);
+        Assert.Contains(">Sugarcane Allowable Inputs</h2>", html);
+        Assert.Contains(">Nitrogen</th>", html); Assert.Contains(">Phosphorus</th>", html);
+        Assert.Equal(before, JsonSerializer.Serialize(report));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Saved_section_order_changes_actual_report_order_with_a_fixed_cover_and_compact_summary(bool print)
+    {
+        var report = Example();
+        var preference = new SoilReportSectionPreference
+        {
+            SectionOrder = [SoilReportSection.BalanceRecommendations, SoilReportSection.Cover, SoilReportSection.RequiredAmounts, SoilReportSection.Summary],
+            HiddenSections = Enum.GetValues<SoilReportSection>().Except([SoilReportSection.BalanceRecommendations,
+                SoilReportSection.RequiredAmounts, SoilReportSection.Summary]).ToList()
+        };
+        var html = await Render(report, print, preference);
+        var cover = html.IndexOf("cover-sheet", StringComparison.Ordinal);
+        var balance = html.IndexOf(">Soil Balance Recommendations</h2>", StringComparison.Ordinal);
+        var requirements = html.IndexOf(">Theoretical Elemental Requirements</h2>", StringComparison.Ordinal);
+        var summary = html.IndexOf(">Report Summary</h2>", StringComparison.Ordinal);
+        Assert.True(cover >= 0 && cover < balance && balance < requirements && requirements < summary);
+        Assert.DoesNotContain(">Prepared by</small>", html);
+        Assert.DoesNotContain(">Calculation template</small>", html);
+        Assert.DoesNotContain("<ul class=\"block-summary-list\"", html);
+    }
+
+    [Fact]
+    public void Legacy_preferences_keep_the_standard_order_and_cannot_hide_or_move_the_cover()
+    {
+        var preference = JsonSerializer.Deserialize<SoilReportSectionPreference>("{\"HiddenSections\":[0]}")!;
+        Assert.True(preference.Includes(SoilReportSection.Cover));
+        preference.Move(SoilReportSection.Cover, 1);
+        preference.Move(SoilReportSection.Summary, -1);
+        Assert.Equal(SoilReportSection.Cover, preference.OrderedSections[0]);
+        Assert.Equal(SoilReportSection.Summary, preference.OrderedSections[1]);
+        preference.SetIncluded(SoilReportSection.Cover, false);
+        Assert.True(preference.Includes(SoilReportSection.Cover));
+    }
+
+    [Fact]
+    public async Task Recommendation_editor_hooks_are_screen_only_and_absent_from_public_report_defaults()
+    {
+        var report = Example();
+        report.Status = "Editing";
+        var collection = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime, NoJavaScript>();
+        collection.AddDevExpressBlazor(); collection.AddSingleton<NavigationManager, TestNavigation>();
+        await using var services = collection.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        var html = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<SoilReportView>(ParameterView.FromDictionary(new Dictionary<string, object?>
+        {
+            ["Document"] = report,
+            ["CanEditRecommendations"] = true,
+            ["CanSuggestKeyActions"] = true,
+            ["RecommendationsEditor"] = (RenderFragment)(builder => builder.AddMarkupContent(0, "<div data-grid-draft>Unsaved grid</div>"))
+        }))).ToHtmlString());
+        Assert.Single(Regex.Matches(html, "data-grid-draft"));
+        Assert.Contains("printed-report", html);
+        // The summary shortcut belongs to the authenticated screen, not the second print copy.
+        Assert.Single(Regex.Matches(html, "AI Suggestions"));
+        var shared = await Render(report);
+        Assert.DoesNotContain("Edit recommendations", shared);
+        Assert.DoesNotContain("data-grid-draft", shared);
+        Assert.DoesNotContain("AI Suggestions", shared);
     }
 
     private static async Task<string> Render(SoilReportDocument document, bool print = false, SoilReportSectionPreference? sections = null)

@@ -31,43 +31,54 @@ public sealed class SoilReportSectionPreferencesTests
             } }
         };
         var preference = new SoilReportSectionPreference();
-        preference.SetIncluded(SoilReportSection.Cover, false);
+        preference.SetIncluded(SoilReportSection.Summary, false);
         preference.SetIncluded(SoilReportSection.IndividualBlockDetails, true);
+        // Order uses the same personal/template persistence as visibility; the cover cannot move.
+        for (var move = 0; move < 4; move++) preference.Move(SoilReportSection.BalanceRecommendations, -1);
         Assert.IsType<NoContentResult>(await controller.Save(20, preference));
         database.ChangeTracker.Clear();
         var saved = Assert.IsType<SoilReportSectionPreference>(Assert.IsType<OkObjectResult>((await controller.Get(20)).Result).Value);
-        Assert.False(saved.Includes(SoilReportSection.Cover));
+        Assert.False(saved.Includes(SoilReportSection.Summary));
         Assert.True(saved.Includes(SoilReportSection.IndividualBlockDetails));
-        Assert.True((await store.GetAsync("two", 20)).Includes(SoilReportSection.Cover));
-        Assert.True((await store.GetAsync("one", 21)).Includes(SoilReportSection.Cover));
+        Assert.Equal(SoilReportSection.Cover, saved.OrderedSections[0]);
+        Assert.Equal(SoilReportSection.BalanceRecommendations, saved.OrderedSections[1]);
+        Assert.Equal(preference.SectionOrder, saved.SectionOrder);
+        Assert.True((await store.GetAsync("two", 20)).Includes(SoilReportSection.Summary));
+        Assert.True((await store.GetAsync("one", 21)).Includes(SoilReportSection.Summary));
 
         Assert.IsType<BadRequestObjectResult>(await controller.Save(20, new() { HiddenSections = Enum.GetValues<SoilReportSection>().ToList() }));
         Assert.IsType<BadRequestObjectResult>(await controller.Save(20, new() { HiddenSections = [(SoilReportSection)999] }));
         Assert.IsType<BadRequestObjectResult>(await controller.Save(0, new()));
         Assert.IsType<BadRequestObjectResult>(await controller.Save(20, new() { HiddenSections = null! }));
-        Assert.False((await store.GetAsync("one", 20)).Includes(SoilReportSection.Cover));
+        Assert.IsType<BadRequestObjectResult>(await controller.Save(20, new() { SectionOrder = [(SoilReportSection)999] }));
+        Assert.IsType<BadRequestObjectResult>(await controller.Save(20, new() { SectionOrder = [SoilReportSection.Summary, SoilReportSection.Summary] }));
+        Assert.False((await store.GetAsync("one", 20)).Includes(SoilReportSection.Summary));
         // Restoring predefined defaults replaces the existing entry rather than creating a duplicate.
         Assert.IsType<NoContentResult>(await controller.Save(20, new()));
         Assert.Single(await database.UserTokens.ToListAsync());
-        Assert.True((await store.GetAsync("one", 20)).Includes(SoilReportSection.Cover));
+        Assert.True((await store.GetAsync("one", 20)).Includes(SoilReportSection.Summary));
         Assert.False((await store.GetAsync("one", 20)).Includes(SoilReportSection.IndividualBlockDetails));
 
         // Personal overrides win; accounts without an override follow the manager's saved defaults.
         var defaults = new SoilReportSectionDefaults();
-        defaults.Preference.SetIncluded(SoilReportSection.Cover, false);
+        defaults.Preference.SetIncluded(SoilReportSection.Summary, false);
+        for (var move = 0; move < 6; move++) defaults.Preference.Move(SoilReportSection.SugarInputs, -1);
         Assert.IsType<NoContentResult>(await controller.SaveDefaults(20, defaults));
         database.ChangeTracker.Clear();
-        Assert.True((await store.GetAsync("one", 20)).Includes(SoilReportSection.Cover));
-        Assert.False((await store.GetAsync("two", 20)).Includes(SoilReportSection.Cover));
-        Assert.True((await store.GetAsync("two", 21)).Includes(SoilReportSection.Cover));
+        Assert.True((await store.GetAsync("one", 20)).Includes(SoilReportSection.Summary));
+        Assert.False((await store.GetAsync("two", 20)).Includes(SoilReportSection.Summary));
+        Assert.Equal(SoilReportSection.SugarInputs, (await store.GetAsync("two", 20)).OrderedSections[1]);
+        Assert.Equal(SoilReportSection.Summary, (await store.GetAsync("one", 20)).OrderedSections[1]);
+        Assert.True((await store.GetAsync("two", 21)).Includes(SoilReportSection.Summary));
         Assert.IsType<ConflictObjectResult>(await controller.SaveDefaults(20, defaults));
         Assert.IsType<NoContentResult>(await controller.Reset(20));
-        Assert.False((await store.GetAsync("one", 20)).Includes(SoilReportSection.Cover));
+        Assert.False((await store.GetAsync("one", 20)).Includes(SoilReportSection.Summary));
+        Assert.Equal(SoilReportSection.SugarInputs, (await store.GetAsync("one", 20)).OrderedSections[1]);
         var current = await store.GetDefaultsAsync(20);
         Assert.Equal(1, current.Version);
-        current.Preference.SetIncluded(SoilReportSection.Cover, true);
+        current.Preference.SetIncluded(SoilReportSection.Summary, true);
         Assert.IsType<NoContentResult>(await controller.SaveDefaults(20, current));
-        Assert.True((await store.GetAsync("one", 20)).Includes(SoilReportSection.Cover));
+        Assert.True((await store.GetAsync("one", 20)).Includes(SoilReportSection.Summary));
         Assert.Single(await database.SoilReportSectionDefaults.ToListAsync());
 
         controller.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());

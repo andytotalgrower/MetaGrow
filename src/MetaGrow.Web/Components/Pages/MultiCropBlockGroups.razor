@@ -11,7 +11,7 @@
 <div class="block-groups-page">
     @if (_loading)
     {
-        <div class="editor-loading"><DxWaitIndicator Visible="true" /><span>Loading report groups...</span></div>
+        <AppLoadingPanel Text="Loading report groups..." />
     }
     else if (_report is null)
     {

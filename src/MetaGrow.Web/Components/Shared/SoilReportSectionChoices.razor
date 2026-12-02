@@ -1,0 +1,31 @@
+@using MetaGrow.Shared.Models
+
+@* Personal preferences and administration defaults edit the same ordered section model. *@
+<div class="section-order">
+    @foreach (var key in Value.OrderedSections)
+    {
+        var label = SoilReportSectionPreference.Sections.Single(section => section.Key == key).Label;
+        var fixedSection = key == SoilReportSection.Cover || key == SoilReportSection.SugarInputs && MandatorySugarInputs;
+        var index = Value.OrderedSections.ToList().IndexOf(key);
+        <div class="section-choice" @key="key">
+            <DxCheckBox CheckType="CheckType.Switch" Checked="@(fixedSection || Value.Includes(key))" CheckedChanged="@((bool include) => Toggle(key, include))" Enabled="@(Enabled && !fixedSection)">@label</DxCheckBox>
+            <div class="section-moves">
+                @if (key == SoilReportSection.Cover) { <small>Fixed first page</small> }
+                else
+                {
+                    @if (fixedSection) { <small>Required N and P inputs</small> }
+                    <DxButton IconCssClass="oi oi-arrow-top" aria-label="@($"Move {label} up")" title="@($"Move {label} up")" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Text" Enabled="@(Enabled && index > 1)" Click="@(() => Move(key, -1))" />
+                    <DxButton IconCssClass="oi oi-arrow-bottom" aria-label="@($"Move {label} down")" title="@($"Move {label} down")" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Text" Enabled="@(Enabled && index < Value.OrderedSections.Count - 1)" Click="@(() => Move(key, 1))" />
+                }
+            </div>
+        </div>
+    }
+</div>
+@code {
+    [Parameter, EditorRequired] public SoilReportSectionPreference Value { get; set; } = new();
+    [Parameter] public EventCallback<SoilReportSectionPreference> ValueChanged { get; set; }
+    [Parameter] public bool Enabled { get; set; } = true;
+    [Parameter] public bool MandatorySugarInputs { get; set; }
+    private async Task Toggle(SoilReportSection section, bool include) { Value.SetIncluded(section, include); await ValueChanged.InvokeAsync(Value); }
+    private async Task Move(SoilReportSection section, int direction) { Value.Move(section, direction); await ValueChanged.InvokeAsync(Value); }
+}

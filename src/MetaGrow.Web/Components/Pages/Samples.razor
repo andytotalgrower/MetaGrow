@@ -59,7 +59,7 @@
                             <a href="@EditorUrl(request)">Open survey</a>
                             @if (_busyDeletionId == request.Id)
                             {
-                                <span class="queue-progress"><DxWaitIndicator Visible="true" /> Processing…</span>
+                                <span class="queue-progress"><AppLoadingPanel Text="Processing survey request…" /> Processing…</span>
                             }
                             else
                             {
@@ -159,7 +159,7 @@
 
     @if (_loading)
     {
-        <div class="loading-state" role="status"><div class="spinner-border spinner-border-sm" aria-hidden="true"></div><span>Loading Sample surveys…</span></div>
+        <AppLoadingPanel Text="Loading Sample surveys…" />
     }
     else if (_errorMessage is not null)
     {
@@ -251,7 +251,7 @@
                                     <SampleWorkflowBadge Name="@survey.NutritionWorkflowName" />
                                     @if (busy)
                                     {
-                                        <span class="lane-working"><span class="spinner-border spinner-border-sm" aria-hidden="true"></span> Moving...</span>
+                                        <span class="lane-working"><AppLoadingPanel Text="Moving survey…" /> Moving...</span>
                                     }
                                     else if (_canMoveStatuses && action is not null)
                                     {

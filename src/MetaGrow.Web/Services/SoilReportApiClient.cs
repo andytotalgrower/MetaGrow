@@ -17,6 +17,14 @@ public sealed class SoilReportApiClient(IHttpClientFactory _clients, Authenticat
     public Task<SoilReportSettings> SaveNotSampled(int surveyId, SoilReportNotSampledChange change) => Send<SoilReportSettings>(HttpMethod.Put, $"{surveyId}/not-sampled", change);
     public Task<SoilReportSettings> SaveSettings(SoilReportSettings settings) => Send<SoilReportSettings>(HttpMethod.Put, $"{settings.SurveyId}/settings", settings);
     public Task<SoilReportWorkspace> Open(int surveyId) => Send<SoilReportWorkspace>(HttpMethod.Post, $"{surveyId}/open");
+    // Model calls are explicit endpoints; the page can request an unsaved draft when an incomplete report has no actions.
+    public Task<SoilReportAiConnectionResult> CheckAiConnection() => Send<SoilReportAiConnectionResult>(HttpMethod.Post, "ai/connection-test");
+    public Task<SoilReportAiActionBatch> SuggestActions(int surveyId, SoilReportEdit edit) => Send<SoilReportAiActionBatch>(HttpMethod.Post, $"{surveyId}/ai-actions", edit);
+    public Task<SoilReportAiRateGroupingBatch> GroupRates(int surveyId, Guid revisionId, long version) =>
+        Send<SoilReportAiRateGroupingBatch>(HttpMethod.Post, $"{surveyId}/ai-rate-grouping", new SoilReportAiRateGroupingRequest(revisionId, version));
+    // Rates displayed by the browser are never trusted for Apply: only the protected server-issued proposal is sent.
+    public Task<SoilReportAiRateGroupingResult> ApplyRateGrouping(int surveyId, SoilReportAiRateGroupingBatch batch, SoilReportRateGroupingSelection selection) =>
+        Send<SoilReportAiRateGroupingResult>(HttpMethod.Post, $"{surveyId}/ai-rate-grouping/apply", new SoilReportAiRateGroupingApply(batch.RevisionId, batch.Version, batch.Receipt, selection));
     public Task<SoilReportWorkspace> Save(int surveyId, SoilReportEdit edit) => Send<SoilReportWorkspace>(HttpMethod.Put, $"{surveyId}", edit);
     public Task<SoilReportWorkspace> Transition(int surveyId, SoilReportTransition request) => Send<SoilReportWorkspace>(HttpMethod.Post, $"{surveyId}/workflow", request);
     public Task<List<SoilReportAuditEntry>> History(int surveyId) => Send<List<SoilReportAuditEntry>>(HttpMethod.Get, $"{surveyId}/history");

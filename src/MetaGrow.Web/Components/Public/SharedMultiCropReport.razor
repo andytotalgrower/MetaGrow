@@ -16,16 +16,13 @@
 
 @if (_loading)
 {
-    <div class="shared-report-state" role="status">
-        <div class="spinner-border" aria-hidden="true"></div>
-        <span>Opening shared report...</span>
-    </div>
+    <AppLoadingPanel Text="Opening shared report..." />
 }
 else if (_soilReport is not null)
 {
     <div class="soil-share-toolbar"><DxButton Text="Print / save PDF" Click="PrintSoil" /></div>
     @* Public soil output uses the same resolved brand as the other shared report types. *@
-    <SoilReportView Document="_soilReport" BrandKey="@_brandKey" />
+    <SoilReportView Document="_soilReport" BrandKey="@_brandKey" Sections="_soilSections" />
     <style>@@media print { .soil-share-toolbar { display:none; } }</style>
 }
 else if (_multiCropReport is not null)
@@ -49,6 +46,7 @@ else
 
     private MultiCropOnlineReportDto? _multiCropReport;
     private SoilReportDocument? _soilReport;
+    private SoilReportSectionPreference? _soilSections;
     private async Task PrintSoil() => await JavaScript.InvokeVoidAsync("metaGrowReportPrinting.print", $"{_soilReport!.SurveyDate:yyyyMMdd}_{_soilReport.PropertyName}_{_soilReport.FileMaterialLabel}_Rev{_soilReport.Revision}.pdf", 100);
     private BananaOnlineReportDto? _bananaReport;
     private string _errorMessage = "This report link is invalid or has been revoked.";
@@ -75,6 +73,7 @@ else
 
             // Preserve the share owner preference even when the viewer is logged in.
             _brandKey = access.BrandKey;
+            _soilSections = access.SoilSections;
             if (string.Equals(access.ReportArea, MetaGrowReportAreas.Soil, StringComparison.OrdinalIgnoreCase))
                 _soilReport = access.SoilReport;
             else if (string.Equals(access.ReportArea, MetaGrowReportAreas.Banana, StringComparison.OrdinalIgnoreCase))

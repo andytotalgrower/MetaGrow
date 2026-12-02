@@ -489,3 +489,6 @@ src/MetaGrow.Api/App_Data/keys/
 
 # Generated documentation output.
 /docs/output/
+
+# Generated output at the repository root.
+/output/

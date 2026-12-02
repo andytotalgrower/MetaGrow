@@ -1,6 +1,7 @@
 @page "/surveys/samples/{SurveyId:int}/soil-report"
 @using ApiModels.MetaGrow
 @using MetaGrow.Shared.Models
+@using MetaGrow.Shared.Services
 @using MetaGrow.Web.Services
 @using System.Text.Json
 @attribute [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist)]
@@ -20,62 +21,67 @@
     }
     <div class="tools no-print" role="toolbar" aria-label="Report tools">
         @* Icon actions retain accessible names and native tooltips for mouse and assistive-technology users. *@
-        <div class="tools-navigation"><DxButton IconCssClass="oi oi-arrow-left" aria-label="Back to Sample surveys" title="Back to Sample surveys" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _navigation.NavigateTo(SampleSurveyNavigation.FinderUrl(SurveyId, _workspace?.Document?.SurveyDate)))" />
+        <div class="tools-navigation"><DxButton IconCssClass="oi oi-arrow-left" aria-label="Back to Sample surveys" title="Back to Sample surveys" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && _recommendationSession is null)" Click="@(() => _navigation.NavigateTo(SampleSurveyNavigation.FinderUrl(SurveyId, _workspace?.Document?.SurveyDate)))" />
             @if (_workspace?.Settings.TemplateId > 0 && (_workspace.Document is null || _workspace.Document.Status == "Editing"))
             {
-                <DxButton IconCssClass="oi oi-ban" aria-label="Not sampled" title="Not sampled — record survey items that were never collected" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _notSampledDialog!.ShowAsync(SurveyId))" />
+                <DxButton IconCssClass="oi oi-ban" aria-label="Not sampled" title="Not sampled — record survey items that were never collected" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && _recommendationSession is null)" Click="@(() => _notSampledDialog!.ShowAsync(SurveyId))" />
             }
             @if (_workspace?.Settings.TemplateId > 0 && (_workspace.Document is null || _workspace.Document.Status is "Editing" or "Ready for QA"))
             {
-                <DxButton IconCssClass="oi oi-link-intact" aria-label="Soil matches" title="Soil matches — review laboratory results against collected samples" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _matchingDialog!.ShowAsync(SurveyId))" />
+                <DxButton IconCssClass="oi oi-link-intact" aria-label="Soil matches" title="Soil matches — review laboratory results against collected samples" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && _recommendationSession is null)" Click="@(() => _matchingDialog!.ShowAsync(SurveyId))" />
                 @if (_workspace.TissueMatching is not null || _workspace.Document?.Tissue.ExpectedSoilLabIds.Count > 0 || _workspace.Document?.Tissue.Samples.Count > 0)
                 {
-                    <DxButton IconCssClass="oi oi-beaker" aria-label="Tissue matches" title="Tissue matches" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _matchingDialog!.ShowAsync(SurveyId, tissue: true))" />
+                    <DxButton IconCssClass="oi oi-beaker" aria-label="Tissue matches" title="Tissue matches" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && _recommendationSession is null)" Click="@(() => _matchingDialog!.ShowAsync(SurveyId, tissue: true))" />
                 }
-                @if (_workspace?.Document?.Status == "Editing") { <DxButton IconCssClass="oi oi-grid-two-up" aria-label="Templates" title="Choose soil and tissue templates" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _choosingTemplate = true)" /> }
+                @if (_workspace?.Document?.Status == "Editing") { <DxButton IconCssClass="oi oi-grid-two-up" aria-label="Templates" title="Choose soil and tissue templates" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && _recommendationSession is null)" Click="@(() => _choosingTemplate = true)" /> }
             }
             @if (_workspace?.Document is { } editable)
             {
                 @* Keep Edit last in the navigation group, after the report's audit history. *@
-                <DxButton IconCssClass="oi oi-clock" aria-label="Audit" title="Audit — workflow history, saved revisions and calculation trace" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="History" />
-                @if (editable.Status is "Editing" or "Ready for QA") { <DxButton IconCssClass="oi oi-pencil" aria-label="Review actions and recommendations" title="@(editable.Status == "Editing" ? "Review actions and recommendations" : "Edit actions and recommendations")" RenderStyle="ButtonRenderStyle.Info" Enabled="@(!_busy)" Click="Edit" /> }
+                <DxButton IconCssClass="oi oi-clock" aria-label="Audit" title="Audit — workflow history, saved revisions and calculation trace" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && _recommendationSession is null)" Click="History" />
+                @if (SoilReportAiDraftRules.CanRequestSuggestions(editable)) { <DxButton IconCssClass="oi oi-pencil" aria-label="Review actions and recommendations" title="@(editable.Status == "Editing" ? "Review actions and recommendations" : "Edit actions and recommendations")" RenderStyle="ButtonRenderStyle.Info" Enabled="@(!_busy && _recommendationSession is null)" Click="Edit" /> }
             }
         </div>
         @if (_workspace?.Document is { } current)
         {
             <div class="tools-actions">
-            @if (current.Status == "Ready for QA") { <DxButton IconCssClass="oi oi-data-transfer-upload" aria-label="Submit for peer QA" title="Submit for peer QA" Enabled="@(!_busy)" Click="@(() => StartWorkflow("submit"))" /> }
-            @if (current.Status == "Awaiting QA") { <DxButton IconCssClass="oi oi-circle-check" aria-label="Approve QA" Enabled="@(!_busy && _workspace.CanApprove)" title="@($"Approve QA — {_workspace.ApprovalMessage}")" Click="@(() => StartWorkflow("approve"))" /> }
-            @if (current.Status != "Editing") { <DxButton IconCssClass="oi oi-action-undo" aria-label="Return to editing" title="Return to editing" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => StartWorkflow("return"))" /> }
-            @if (current.Status == "Approved") { <ReportShareButton SurveyId="SurveyId" PropertyName="@current.PropertyName" ReportArea="soil" SoilRevisionId="current.Id" IconOnly="true" /> }
-            <DxButton IconCssClass="oi oi-print" aria-label="Print / save PDF" title="Print / save PDF" Enabled="@(!_busy && _sectionsLoaded)" Click="Print" />
-            <SoilReportSectionPicker TemplateId="_workspace.Settings.TemplateId" TemplateName="@current.TemplateName" @bind-Value="_sections" Enabled="@(!_busy && _sectionsLoaded)" />
+            @* The online AI draft must be saved before QA can act on the corresponding immutable content. *@
+            @if (current.Status == "Ready for QA") { <DxButton IconCssClass="oi oi-data-transfer-upload" aria-label="Submit for peer QA" title="@(_automaticActionDraft is null ? "Submit for peer QA" : "Review and save the key action draft before submitting for QA")" Enabled="@(!_busy && _recommendationSession is null && _automaticActionDraft is null)" Click="@(() => StartWorkflow("submit"))" /> }
+            @if (current.Status == "Awaiting QA") { <DxButton IconCssClass="oi oi-circle-check" aria-label="Approve QA" Enabled="@(!_busy && _workspace.CanApprove && _recommendationSession is null && _automaticActionDraft is null)" title="@(_automaticActionDraft is null ? $"Approve QA — {_workspace.ApprovalMessage}" : "Review and save the key action draft before QA; the new revision will need resubmission")" Click="@(() => StartWorkflow("approve"))" /> }
+            @if (current.Status != "Editing") { <DxButton IconCssClass="oi oi-action-undo" aria-label="Return to editing" title="Return to editing" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && _recommendationSession is null)" Click="@(() => StartWorkflow("return"))" /> }
+            @* Share the loaded saved revision at every workflow status, including Editing. *@
+            <ReportShareButton SurveyId="SurveyId" PropertyName="@current.PropertyName" ReportArea="soil" SoilRevisionId="current.Id" IconOnly="true" Enabled="@(!_busy && _recommendationSession is null)" />
+            <DxButton IconCssClass="oi oi-print" aria-label="Print / save PDF" title="Print / save PDF" Enabled="@(!_busy && _sectionsLoaded && _recommendationSession is null)" Click="Print" />
+            <SoilReportSectionPicker TemplateId="_workspace.Settings.TemplateId" TemplateName="@current.TemplateName" @bind-Value="_sections" MandatorySugarInputs="SoilReportPresentation.RequiresSugarInputs(current)" Enabled="@(!_busy && _sectionsLoaded && _recommendationSession is null)" />
             </div>
         }
         @if (_workspace?.Document is { } summary) { <small class="tools-revision">@summary.Status · Revision @summary.Revision</small> }
     </div>
     @* Only the report body scrolls; tools and the shared report footer stay available at either edge. *@
     <div class="report-scroll" role="region" aria-label="Report preview" tabindex="0">
-    @if (_busy) { <div class="loading no-print" role="status"><DxWaitIndicator Visible="true" /><span>Loading or saving report…</span></div> }
-    @if (_error.Length > 0) { <div class="error no-print" role="alert">@_error <DxButton Text="Retry" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="Load" /></div> }
+    @* Use one neutral status for report processing while retaining the specific automatic-drafting message. *@
+    @if (_busy) { <div class="loading no-print" role="status"><AppLoadingPanel Text="@(_generatingKeyActions ? "Preparing key action drafts…" : "Processing report...")" /><span>@(_generatingKeyActions ? "Preparing key action drafts…" : "Processing report...")</span></div> }
+    @if (_automaticActionError.Length > 0) { <p class="error no-print" role="status">@_automaticActionError</p> }
+    @if (_error.Length > 0) { <div class="error no-print" role="alert">@_error <DxButton Text="Retry" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && _recommendationSession is null)" Click="Load" /></div> }
     @if (!_busy && (_workspace?.Matching is not null || _workspace?.TissueMatching is not null)) { <p class="no-print">Confirm the sample matches to continue opening this report. Use <strong>@(_workspace.TissueMatching is not null ? "Tissue matches" : "Soil matches")</strong> to reopen the matching window.</p> }
-    @if (_workspace?.Document is { Status: "Editing" or "Ready for QA" } preparation)
+    @if (_workspace?.Document is { } preparation && (preparation.Status is "Editing" or "Ready for QA" || _automaticActionDraft is not null))
     {
         @* Keep the saved report visible between agronomist preparation and the separate peer-QA submission. *@
         <section class="preparation-steps no-print" aria-label="Report preparation">
-            <ol><li class="@(preparation.Status == "Editing" ? "current" : "complete")">1. Agronomist review</li><li class="@(preparation.Status == "Ready for QA" ? "current" : "")">2. Preview report</li><li>3. Peer QA</li></ol>
-            <p>@(preparation.Status == "Editing" ? "Choose the report contents and review the advice, then save to preview the report." : "Review the saved report below. You can make further changes before submitting this revision to another agronomist for QA.")</p>
+            <ol><li class="@(_automaticActionDraft is not null || preparation.Status == "Editing" ? "current" : "complete")">1. Agronomist review</li><li class="@(_automaticActionDraft is null && preparation.Status == "Ready for QA" ? "current" : "")">2. Preview report</li><li>3. Peer QA</li></ol>
+            <p>@(_automaticActionDraft is not null ? "Key actions have been drafted automatically. Review and save them before submitting or approving this report." : preparation.Status == "Editing" ? "Choose the report contents and review the advice, then save to preview the report." : "Review the saved report below. You can make further changes before submitting this revision to another agronomist for QA.")</p>
+            @if (_automaticActionDraft is not null) { <DxButton Text="Review drafted actions" Enabled="@(!_busy && _recommendationSession is null)" Click="Edit" /> }
         </section>
     }
     @* Forward the selected branding value rather than the name of the backing field. *@
-    @if (_sectionsLoaded && _workspace?.Document is { } document) { <SoilReportView Document="document" BrandKey="@_brand" IncludePrintFooter="false" Sections="_sections" /> }
+    @if (_sectionsLoaded && _workspace?.Document is { } document) { <SoilReportView Document="document" BrandKey="@_brand" IncludePrintFooter="false" Sections="_sections" CanEditRecommendations="@(!_busy && _recommendationSession is null && (document.Status is "Editing" or "Ready for QA"))" EditRecommendations="StartRecommendations" RecommendationsEditor="@(_recommendationSession is null ? null : RecommendationEditor)" CanGroupRecommendations="@(!_busy && _recommendationSession is null && _rateGroupingBatch is null && document.Options.IncludeSoil && (document.Status is "Editing" or "Ready for QA"))" GroupRecommendations="GroupRecommendationRates" RateGroupingBatch="_rateGroupingBatch" RateGroupingBusy="_busy" ApplyRateGrouping="ApplyGroupedRates" CanSuggestKeyActions="@(!_busy && _recommendationSession is null && SoilReportAiDraftRules.CanRequestSuggestions(document))" SuggestKeyActions="EditAndSuggest" KeyActionDraft="_automaticActionDraft?.Actions" /> }
     @* Keep setup reachable after closing the popup, including a missing tissue choice on an existing soil report. *@
     else if (!_busy && (_workspace?.Settings.TemplateId == 0 || _workspace?.TemplateSelectionRequired == true)) { <DxButton Text="Select report templates" Click="@(() => _choosingTemplate = true)" /> }
     </div>
     @if (_workspace?.Document is { } footerDocument)
     {
-        @* Keep one footer and its portrait page rules outside the scrolling preview. *@
-        <div class="workspace-footer"><SurveyReportFooter Brand="ReportBranding.Get(_brand)" PropertyName="@footerDocument.PropertyName" SurveyDate="footerDocument.SurveyDate" AgronomistName="@footerDocument.Agronomist" AgronomistPhone="@footerDocument.AgronomistPhone" Reference="@($"{footerDocument.MaterialLabel} {footerDocument.SurveyId} · rev {footerDocument.Revision}")" Portrait="true" /></div>
+        @* Keep one footer outside the preview, with portrait defaults and the optional wide soil page rules. *@
+        <div class="workspace-footer"><SurveyReportFooter Brand="ReportBranding.Get(_brand)" PropertyName="@footerDocument.PropertyName" SurveyDate="footerDocument.SurveyDate" AgronomistName="@footerDocument.Agronomist" AgronomistPhone="@footerDocument.AgronomistPhone" Reference="@($"{footerDocument.MaterialLabel} {footerDocument.SurveyId} · rev {footerDocument.Revision}")" Portrait="true" AllowSoilLandscape="true" /></div>
     }
 </div>
 
@@ -87,34 +93,48 @@
 </DxPopup>
 
 @* DevExpress scrolls only the body within the viewport limit, leaving the review header and footer accessible. *@
-<DxPopup @bind-Visible="_editing" HeaderText="Agronomist review" Width="960px" MaxWidth="calc(100vw - 2rem)" MaxHeight="calc(100dvh - 2rem)" Scrollable="true" ShowFooter="true" CloseOnOutsideClick="false" CloseOnEscape="@(!_busy)" ShowCloseButton="@(!_busy)">
+<DxPopup @bind-Visible="_editing" CssClass="soil-ai-review-popup" HeaderText="Agronomist review" Width="960px" MaxWidth="calc(100vw - 2rem)" MaxHeight="calc(100dvh - 2rem)" Scrollable="true" ShowFooter="true" CloseOnOutsideClick="false" CloseOnEscape="@(!_busy)" ShowCloseButton="false">
+    <HeaderContentTemplate>
+        @* The native popup header stays outside its scrollable body, so actions remain available beside every section. *@
+        <div class="review-popup-header">
+            <div class="review-popup-title"><strong>Agronomist review</strong><DxButton IconCssClass="oi oi-x" aria-label="Close agronomist review" title="Close" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Text" Enabled="@(!_busy)" Click="@(() => _editing = false)" /></div>
+            @if (_aiActions is not null) { @_aiActions.Toolbar }
+        </div>
+    </HeaderContentTemplate>
     <BodyContentTemplate Context="editPopup">
         @if (_draft is not null && _workspace?.Document is { } report)
         {
             <div class="report-editor">
-                <p>Choose the report contents and review the advice for each included block. Save to preview the updated report before sending it to a peer for QA.</p>
+                @if (report.Status == "Awaiting QA")
+                { <p class="review-notice">Saving these drafted actions creates a new revision and returns the report to Ready for QA. The new revision must be submitted for peer QA again.</p> }
                 @* Material selection changes presentation only; hidden recommendations retain their saved edits. *@
-                <section class="editor-section" aria-label="Report contents">
-                    <h3>Report contents</h3>
+                <section class="editor-section report-contents" aria-label="Report contents">
+                    <div class="report-contents-heading"><h3>Report contents</h3>
                     <div class="block-choices material-choices">
                         <DxCheckBox CheckType="CheckType.Switch" Checked="_draft.Options.IncludeSoil" CheckedChanged="@((bool include) => SetIncludeSoil(include))" Enabled="@(!_draft.Options.IncludeSoil || _draft.Options.IncludeTissue && TissueAvailable)">Soil</DxCheckBox>
                         <DxCheckBox CheckType="CheckType.Switch" Checked="@(_draft.Options.IncludeTissue && (TissueAvailable || TissueRequested))" CheckedChanged="@((bool include) => SetIncludeTissue(include))" Enabled="@(_draft.Options.IncludeTissue ? _draft.Options.IncludeSoil && (TissueAvailable || TissueRequested) : TissueAvailable)">Tissue</DxCheckBox>
                     </div>
-                    <p>Choose Soil, Tissue or both. At least one must stay selected. Your selection applies to the preview, printed report and shared report.</p>
-                    @if (!TissueAvailable) { <p>No tissue results are available for the included blocks. @if (TissueRequested) { <text>Switch Tissue off to prepare a soil-only report while those results are pending.</text> }</p> }
+                    </div>
+                    <p class="contents-guidance">Choose Soil, Tissue or both. At least one must stay selected. Your selection applies to the preview, printed report and shared report.</p>
+                    @if (!TissueAvailable) { <p class="contents-guidance">No tissue results are available for the included blocks. @if (TissueRequested) { <text>Switch Tissue off to prepare a soil-only report while those results are pending.</text> }</p> }
                 </section>
                 <section class="editor-section" aria-label="Key action groups">
                 <h3>Key action groups</h3>
+                @* Proposals append only after acceptance; the existing Save/preview workflow retains ownership. *@
+                <SoilReportAiActions @key="_draft" @ref="_aiActions" ToolbarInHeader="true" SurveyId="SurveyId" Draft="_draft" SavedActions="report.Actions" InputHash="@report.InputHash" Busy="_busy" GenerateOnOpen="_generateSuggestionsOnOpen" AddActionGroup="AddActionGroup" Changed="@(() => InvokeAsync(StateHasChanged))" />
                 @foreach (var action in _draft.Actions)
                 {
-                    @* Wrapper rows give both editors the full card width, with a compact delete action above them. *@
-                    <div class="action-editor" @key="action">
-                        <div class="action-editor-heading"><span>Action group</span><DxButton IconCssClass="oi oi-trash" aria-label="Remove action" title="Remove action" RenderStyle="ButtonRenderStyle.Danger" RenderStyleMode="ButtonRenderStyleMode.Text" CssClass="btn-icon-only" Click="@(() => _draft.Actions.Remove(action))" /></div>
+                    @* Keyed cards retain their entered wording and focus when moved; the last card is the add-action scroll target. *@
+                    <div class="action-editor" @key="action" @ref="_lastActionEditor" tabindex="-1">
+                        <div class="action-editor-heading"><span>Action group @(_draft.Actions.IndexOf(action) + 1)</span><div class="action-editor-tools">
+                            <DxButton IconCssClass="oi oi-arrow-top" aria-label="Move action up" title="Move action up" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Text" CssClass="btn-icon-only" Enabled="@CanMoveAction(action, -1)" Click="@(() => MoveAction(action, -1))" />
+                            <DxButton IconCssClass="oi oi-arrow-bottom" aria-label="Move action down" title="Move action down" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Text" CssClass="btn-icon-only" Enabled="@CanMoveAction(action, 1)" Click="@(() => MoveAction(action, 1))" />
+                            <DxButton IconCssClass="oi oi-trash" aria-label="Remove action" title="Remove action" RenderStyle="ButtonRenderStyle.Danger" RenderStyleMode="ButtonRenderStyleMode.Text" CssClass="btn-icon-only" Enabled="@(!_busy)" Click="@(() => _draft.Actions.Remove(action))" />
+                        </div></div>
                         <div class="action-field"><DxTextBox @bind-Text="action.Title" aria-label="Action heading" NullText="Action heading" MaxLength="120" BindValueMode="BindValueMode.OnInput" /></div>
                         <div class="action-field"><DxMemo @bind-Text="action.Text" aria-label="Advice" NullText="Advice" Rows="5" BindValueMode="BindValueMode.OnInput" /></div>
                     </div>
                 }
-                <div><DxButton Text="Add action group" RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => _draft.Actions.Add(new()))" /></div>
                 </section>
                 <section class="editor-section" aria-label="Included blocks">
                 <h3>Blocks</h3>
@@ -155,32 +175,23 @@
                 </section>
                 }
                 <section class="editor-section" aria-label="Report sections">
-                <h3>Shared report sections</h3>
-                <p>These choices are saved with the reviewed report for public shares. Use Report sections in the toolbar for your personal on-screen and print preferences.</p>
-                <div class="block-choices">
-                    <DxCheckBox @bind-Checked="_draft.Options.ShowStatusOverview">Status overview</DxCheckBox>
-                    <DxCheckBox @bind-Checked="_draft.Options.ShowBlockDetails">Block results</DxCheckBox>
-                    <DxCheckBox @bind-Checked="_draft.Options.ShowIndividualBlockDetails">Individual block details</DxCheckBox>
-                    @if (_draft.Options.IncludeSoil)
-                    {
-                        <DxCheckBox @bind-Checked="_draft.Options.ShowRequiredAmounts">Theoretical amounts</DxCheckBox>
-                        <DxCheckBox @bind-Checked="_draft.Options.ShowHistory">Historical Farm Averages</DxCheckBox>
-                        @* The selected template crop controls availability, even when survey/lab crops differ. *@
-                        @if (_workspace.IsSugarcaneTemplate) { <DxCheckBox @bind-Checked="_draft.Options.ShowSugarInputs">Sugarcane inputs</DxCheckBox> }
-                    }
+                @* Reuse the actual report selector instead of maintaining a second, conflicting set of legacy share switches. *@
+                <div class="report-contents-heading"><h3>Report sections</h3>
+                    <SoilReportSectionPicker TemplateId="_workspace.Settings.TemplateId" TemplateName="@report.TemplateName" @bind-Value="_sections" MandatorySugarInputs="SoilReportPresentation.RequiresSugarInputs(report)" Enabled="@(!_busy)" />
                 </div>
+                <p class="contents-guidance">Use the list button to choose sections and their order for the report and print/PDF. Links you create follow these saved section preferences too.</p>
                 </section>
                 <section class="editor-section" aria-label="Agronomist review note">
-                <h3>Agronomist review note</h3>
+                <h3>Agronomist review note — audit only</h3>
                 @* Section-only changes receive an automatic audit entry; agronomic edits still need the reviewer's explanation. *@
-                <p>Optional when only changing report contents or sections. Otherwise, explain your changes or confirm that the calculated recommendations are suitable.</p>
-                <DxMemo @bind-Text="_draft.Reason" NullText="Review note" MaxLength="1000" Rows="2" BindValueMode="BindValueMode.OnInput" />
+                <p>This note is saved in the audit history only and does not appear on the report. Optional when only changing report contents or sections. Otherwise, explain your changes or confirm that the calculated recommendations are suitable.</p>
+                <DxMemo @bind-Text="_draft.Reason" NullText="Audit note — not included on the report" aria-label="Agronomist audit-only review note" MaxLength="1000" Rows="2" BindValueMode="BindValueMode.OnInput" />
                 </section>
                 @if (_error.Length > 0) { <p class="error" role="alert">@_error</p> }
             </div>
         }
     </BodyContentTemplate>
-    <FooterContentTemplate Context="editFooter"><div class="editor-footer">@if (_busy) { <span class="popup-progress" role="status"><DxWaitIndicator Visible="true" /> Saving revision…</span> }<DxButton Text="Save and preview" Enabled="@(!_busy)" Click="Save" /><DxButton Text="Cancel" Enabled="@(!_busy)" RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => _editing = false)" /></div></FooterContentTemplate>
+    <FooterContentTemplate Context="editFooter"><div class="editor-footer">@if (_busy) { <AppLoadingPanel Text="Saving revision…" /> }<DxButton Text="Save and preview" Enabled="@(!_busy && _recommendationSession is null)" Click="Save" /><DxButton Text="Cancel" Enabled="@(!_busy && _recommendationSession is null)" RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => _editing = false)" /></div></FooterContentTemplate>
 </DxPopup>
 
 <DxPopup @bind-Visible="_workflowVisible" HeaderText="@WorkflowTitle" Width="560px" ShowFooter="true" CloseOnOutsideClick="false" CloseOnEscape="@(!_busy)" ShowCloseButton="@(!_busy)">
@@ -191,7 +202,7 @@
         <label>Review note / reason</label><DxMemo @bind-Text="_workflow.Note" Rows="4" BindValueMode="BindValueMode.OnInput" />
         @if (_error.Length > 0) { <p class="error" role="alert">@_error</p> }
     </BodyContentTemplate>
-    <FooterContentTemplate Context="workflowFooter">@if (_busy) { <span class="popup-progress" role="status"><DxWaitIndicator Visible="true" /> Saving workflow…</span> }<DxButton Text="@WorkflowTitle" Enabled="@(!_busy && (_workflow.Action != "submit" || _previewConfirmed))" Click="Transition" /><DxButton Text="Cancel" Enabled="@(!_busy)" RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => _workflowVisible = false)" /></FooterContentTemplate>
+    <FooterContentTemplate Context="workflowFooter">@if (_busy) { <AppLoadingPanel Text="Saving workflow…" /> }<DxButton Text="@WorkflowTitle" Enabled="@(!_busy && (_workflow.Action != "submit" || _previewConfirmed))" Click="Transition" /><DxButton Text="Cancel" Enabled="@(!_busy && _recommendationSession is null)" RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => _workflowVisible = false)" /></FooterContentTemplate>
 </DxPopup>
 
 <DxPopup @bind-Visible="_historyVisible" HeaderText="Report audit and calculations" Width="1100px" CloseOnOutsideClick="false">
@@ -210,6 +221,16 @@
     private SoilReportSectionPreference _sections = new();
     private bool _sectionsLoaded;
     private SoilReportEdit? _draft;
+    private SoilReportAiActions? _aiActions;
+    private SoilReportEdit? _automaticActionDraft;
+    private bool _generatingKeyActions;
+    private bool _generateSuggestionsOnOpen;
+    private bool _scrollToNewAction;
+    private ElementReference _lastActionEditor;
+    private string _automaticActionError = "";
+    // Reuse an unsaved draft during this page session and avoid automatic paid retries for the same revision/version.
+    private readonly Dictionary<(Guid RevisionId, long Version), SoilReportEdit> _automaticActionDrafts = [];
+    private readonly HashSet<(Guid RevisionId, long Version)> _automaticActionAttempts = [];
     private SoilReportTransition _workflow = new();
     private List<SoilReportAuditEntry> _history = [];
     private List<SoilReportRevisionSummary> _revisions = [];
@@ -218,6 +239,9 @@
     private SoilReportMatchingDialog? _matchingDialog;
     private bool _choosingTemplate;
     private bool _previewConfirmed;
+    private SoilReportRecommendationSession? _recommendationSession;
+    // A preview is bound to one saved revision; other editing workflows discard it before making changes.
+    private SoilReportAiRateGroupingBatch? _rateGroupingBatch;
     private bool _busy = true, _editing, _workflowVisible, _historyVisible, _revisionVisible;
     private int _blockId;
     private string _product = "", _error = "", _brand = ReportBranding.TotalGrowerServicesKey;
@@ -227,9 +251,20 @@
         .DistinctBy(item => item.Product).OrderBy(item => item.Product);
     private object[] TraceRows => (_workspace?.Document?.Trace ?? []).Select(step => (object)new { step.LabSoilId, step.Rule, step.Measure, step.Explanation,
         Operands = string.Join("; ", step.Inputs.Select(input => $"{input.Key}={input.Value:G8}")), step.Result }).ToArray();
-    protected override async Task OnAfterRenderAsync(bool firstRender) { if (firstRender) { await Load(); StateHasChanged(); } }
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) { await Load(); StateHasChanged(); }
+        if (_scrollToNewAction && _editing)
+        {
+            // Reuse the app's reveal helper after the new card exists, scrolling the popup body and focusing its inputs section.
+            _scrollToNewAction = false;
+            await using var module = await _javascript.InvokeAsync<IJSObjectReference>("import", "./" + Assets["scripts/sample-import-guide.js"]);
+            await module.InvokeVoidAsync("reveal", _lastActionEditor, false);
+        }
+    }
     private async Task Load() => await Run(async () =>
     {
+        _rateGroupingBatch = null;
         // Never display a previous template's preferences while a new template is loading or has failed.
         _sectionsLoaded = false;
         _brand = await _preferences.GetAsync();
@@ -249,15 +284,75 @@
             else if (_workspace.TemplateSelectionRequired) _choosingTemplate = true;
         }
         else _choosingTemplate = true;
+        await FillMissingKeyActions();
     });
     private async Task TemplateSelected() { _choosingTemplate = false; await Load(); }
     private void Edit()
     {
+        _rateGroupingBatch = null;
+        // The pencil and Review drafted actions only open review; the explicit Suggest shortcut also generates.
+        _generateSuggestionsOnOpen = false;
+        _aiActions = null;
+        _scrollToNewAction = false;
         var document = _workspace!.Document!; _error = "";
-        _draft = new() { ExpectedRevisionId = document.Id, ExpectedVersion = _workspace.Settings.Version,
-            Actions = Clone(document.Actions), Options = Clone(document.Options), ExcludedLabSoilIds = document.Blocks.Where(block => block.Excluded).Select(block => block.LabSoilId).ToList(),
-            Overrides = document.Blocks.SelectMany(block => block.Recommendations.Where(item => item.Overridden).Select(item => new SoilReportOverride { LabSoilId = block.LabSoilId, Product = item.Product, Rate = item.Rate, Reason = item.Reason })).ToList() };
+        // Cancelled manual edits must not alter the original automatic on-screen draft.
+        _draft = _automaticActionDraft is null ? SoilReportRecommendationSession.CreateEdit(document, _workspace.Settings.Version)
+            : JsonSerializer.Deserialize<SoilReportEdit>(JsonSerializer.Serialize(_automaticActionDraft))!;
         _blockId = document.Blocks.First().LabSoilId; _editing = true;
+    }
+    private void EditAndSuggest()
+    {
+        Edit();
+        // Each opening creates a new keyed review component that requests suggestions once after rendering.
+        _generateSuggestionsOnOpen = true;
+    }
+    private void AddActionGroup()
+    {
+        if (_draft is null || _draft.Actions.Count >= 50) return;
+        _draft.Actions.Add(new());
+        _scrollToNewAction = true;
+    }
+    private bool CanMoveAction(SoilReportAction action, int offset)
+    {
+        if (_draft is null || _busy || offset is not (-1 or 1)) return false;
+        var index = _draft.Actions.IndexOf(action); var target = index + offset;
+        if (index < 0 || target < 0 || target >= _draft.Actions.Count) return false;
+        // Keep Summary at the opening position while allowing the agronomist to prioritise the detailed actions.
+        return !(offset > 0 && action.Title.Trim().Equals("Summary", StringComparison.OrdinalIgnoreCase))
+            && !(offset < 0 && _draft.Actions[target].Title.Trim().Equals("Summary", StringComparison.OrdinalIgnoreCase));
+    }
+    private void MoveAction(SoilReportAction action, int offset)
+    {
+        if (!CanMoveAction(action, offset)) return;
+        var index = _draft!.Actions.IndexOf(action);
+        _draft.Actions.RemoveAt(index); _draft.Actions.Insert(index + offset, action);
+    }
+    private async Task FillMissingKeyActions()
+    {
+        _automaticActionError = "";
+        if (_workspace?.Document is not { } document || !SoilReportAiDraftRules.CanAutoFill(document))
+        { _automaticActionDraft = null; return; }
+        var key = (document.Id, _workspace.Settings.Version);
+        if (_automaticActionDrafts.TryGetValue(key, out var cached)) { _automaticActionDraft = cached; return; }
+        _automaticActionDraft = null;
+        if (!_automaticActionAttempts.Add(key)) return;
+        _generatingKeyActions = true; StateHasChanged();
+        try
+        {
+            var request = SoilReportRecommendationSession.CreateEdit(document, key.Version);
+            var batch = await _api.SuggestActions(SurveyId, request);
+            if (!ReferenceEquals(_workspace?.Document, document)) return;
+            _automaticActionDraft = SoilReportAiReviewSession.Prefill(document, key.Version, batch);
+            _automaticActionDrafts[key] = _automaticActionDraft;
+            Success("Key action drafts prepared — review and Save and preview");
+        }
+        catch (Exception error)
+        {
+            // Report viewing remains available if AI is unavailable. The explicit suggestion button can retry.
+            _automaticActionError = $"Key actions could not be filled automatically: {error.Message} Use AI Suggestions to retry.";
+            _toasts.ShowToast(new ToastOptions { ProviderName = "SoilReportMessages", Title = "Key action draft unavailable", Text = _automaticActionError, RenderStyle = ToastRenderStyle.Warning });
+        }
+        finally { _generatingKeyActions = false; }
     }
     // Count availability against the unsaved block selection, not the last revision's exclusions.
     private bool TissueAvailable => _workspace?.Document?.Tissue.Samples.Any(sample => sample.SoilLabIds.Any(id =>
@@ -308,9 +403,42 @@
         // A previous rate-change explanation must not silently become the reason for removing the product.
         _draft.Overrides.Single(item => item.LabSoilId == _blockId && item.Product == product).Reason = "";
     }
-    private async Task Save() => await Run(async () => { _workspace = await _api.Save(SurveyId, _draft!); _editing = false; _previewConfirmed = false; Success("Review saved — preview the report before peer QA"); });
-    private void StartWorkflow(string action) { _error = ""; _previewConfirmed = false; _workflow = new() { Action = action, ExpectedRevisionId = _workspace!.Document!.Id, ExpectedVersion = _workspace.Settings.Version, QaHours = .25 }; _workflowVisible = true; }
-    private async Task Transition() => await Run(async () => { _workflow.PreviewConfirmed = _previewConfirmed; _workspace = await _api.Transition(SurveyId, _workflow); _workflowVisible = false; Success("Report workflow updated"); });
+    private async Task Save() => await Run(async () => { _workspace = await _api.Save(SurveyId, _draft!); _editing = false; _previewConfirmed = false; await FillMissingKeyActions(); Success("Review saved — preview the report before peer QA"); });
+    // Grid editing replaces only the on-screen recommendations; the frozen print/share revision changes on Save.
+    private void StartRecommendations()
+    {
+        _rateGroupingBatch = null;
+        _recommendationSession = new(_workspace!.Document!, _workspace.Settings.Version, _workspace.Products);
+    }
+    private Task GroupRecommendationRates() => Run(async () =>
+    {
+        _rateGroupingBatch = null;
+        var document = _workspace!.Document!;
+        var batch = await _api.GroupRates(SurveyId, document.Id, _workspace.Settings.Version);
+        // Do not attach a slow provider response to a report that has since been reloaded or navigated away from.
+        if (!ReferenceEquals(_workspace?.Document, document)) return;
+        _rateGroupingBatch = batch;
+        Success(batch.Changes.Count > 0 ? "Grouped rates ready — review the highlighted AI rows" : "No rate-grouping changes suggested");
+    });
+    private Task ApplyGroupedRates(SoilReportRateGroupingSelection selection) => Run(async () =>
+    {
+        if (_rateGroupingBatch is null) return;
+        var result = await _api.ApplyRateGrouping(SurveyId, _rateGroupingBatch, selection);
+        // The API rebinds unused suggestions to this successful save so row/column review can continue safely.
+        _workspace = result.Workspace; _rateGroupingBatch = result.Remaining; _previewConfirmed = false;
+        await FillMissingKeyActions();
+        Success("Grouped rates saved — review the report and existing key actions before peer QA");
+    });
+    private RenderFragment RecommendationEditor => @<SoilReportRecommendationsEditor Session="_recommendationSession!" Products="_workspace!.Products" SaveRequested="SaveRecommendations" CancelRequested="@(() => _recommendationSession = null)" />;
+    private Task SaveRecommendations(SoilReportEdit edit) => Run(async () =>
+    {
+        _workspace = await _api.Save(SurveyId, edit);
+        _recommendationSession = null; _previewConfirmed = false;
+        await FillMissingKeyActions();
+        Success("Recommendations saved — review the updated report before peer QA");
+    });
+    private void StartWorkflow(string action) { _rateGroupingBatch = null; _error = ""; _previewConfirmed = false; _workflow = new() { Action = action, ExpectedRevisionId = _workspace!.Document!.Id, ExpectedVersion = _workspace.Settings.Version, QaHours = .25 }; _workflowVisible = true; }
+    private async Task Transition() => await Run(async () => { _workflow.PreviewConfirmed = _previewConfirmed; _workspace = await _api.Transition(SurveyId, _workflow); _workflowVisible = false; await FillMissingKeyActions(); Success("Report workflow updated"); });
     private async Task History() => await Run(async () => { _history = await _api.History(SurveyId); _revisions = await _api.Revisions(SurveyId); _historyVisible = true; });
     private async Task ViewRevision(Guid id) => await Run(async () => { _historical = await _api.Revision(SurveyId, id); _revisionVisible = true; });
     private async Task Print() => await _javascript.InvokeVoidAsync("metaGrowReportPrinting.print", $"{_workspace!.Document!.SurveyDate:yyyyMMdd}_{_workspace.Document.PropertyName}_{_workspace.Document.FileMaterialLabel}_Rev{_workspace.Document.Revision}.pdf", 100);
@@ -322,5 +450,4 @@
         finally { _busy = false; }
     }
     private void Success(string title) => _toasts.ShowToast(new ToastOptions { ProviderName = "SoilReportMessages", Title = title, RenderStyle = ToastRenderStyle.Success });
-    private static T Clone<T>(T value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value))!;
 }

@@ -33,7 +33,7 @@
 
     @if (_loading)
     {
-        <div class="loading-state"><DxWaitIndicator Visible="true" /><span>Loading farm setup...</span></div>
+        <AppLoadingPanel Text="Loading farm setup..." />
     }
     else
     {
@@ -88,7 +88,7 @@
             <main class="farm-detail">
                 @if (_loadingProperty)
                 {
-                    <div class="loading-state"><DxWaitIndicator Visible="true" /><span>Loading property and blocks...</span></div>
+                    <AppLoadingPanel Text="Loading property and blocks..." />
                 }
                 else if (_property is null)
                 {

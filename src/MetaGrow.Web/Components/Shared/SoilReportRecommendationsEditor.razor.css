@@ -1,0 +1,50 @@
+/* Editing uses comfortable input widths; the product column remains fixed as block columns scroll. */
+.recommendation-editor { min-width:0; font-size:.85rem; }
+.grid-commands { position:sticky; top:0; z-index:20; display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; padding:.65rem; background:var(--mg-surface); border:1px solid var(--mg-border); border-radius:6px; }
+.grid-commands > div { margin-right:auto; }
+.grid-commands small { display:block; color:var(--mg-muted); }
+/* Match the report review's responsibility cards, pairing tools only when each has enough usable width. */
+.editor-panels { display:grid; grid-template-columns:minmax(0,1fr); gap:.75rem; margin:.75rem 0; }
+.editor-section { display:flex; flex-direction:column; align-items:stretch; gap:.65rem; min-width:0; padding:.85rem; border:1px solid var(--mg-border); border-radius:8px; background:var(--mg-surface); }
+.section-heading h4 { margin:0 0 .25rem; font-size:.95rem; font-weight:600; }
+.section-description { margin:0; color:var(--mg-muted); font-size:.75rem; line-height:1.4; }
+.editor-field { display:flex; flex-direction:column; gap:.25rem; min-width:0; }
+.editor-field label { font-size:.8rem; font-weight:600; }
+.editor-field ::deep .dxbl-text-edit { width:100%; min-width:0; }
+.editor-field small,.editor-section > small { color:var(--mg-muted); font-size:.72rem; line-height:1.4; }
+.field-qualifier,.heading-unit { margin-left:.25rem; font-size:.72rem; font-weight:400; color:var(--mg-muted); }
+.fill-fields { display:grid; grid-template-columns:minmax(0,1fr) 130px; gap:.65rem; align-items:end; }
+.section-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; }
+.editor-section > .section-actions:last-child { margin-top:auto; }
+.rates-section { min-width:0; margin:1rem 0; }
+.rates-section > .section-heading { margin-bottom:.6rem; }
+.active-cell { background:var(--mg-surface-muted); }
+.cell-identity { overflow-wrap:anywhere; }
+.cell-values { display:flex; flex-wrap:wrap; gap:.5rem 2rem; margin:0; }
+.cell-values dt { font-size:.72rem; font-weight:400; color:var(--mg-muted); }
+.cell-values dd { margin:0; font-size:.85rem; }
+.empty-selection { padding:.5rem 0; }
+@media(min-width:1000px) { .editor-panels { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:480px) { .fill-fields { grid-template-columns:minmax(0,1fr); } .editor-section { padding:.65rem; } }
+/* Native scrollIntoView honours this inset when Tab wraps back to the first block,
+   keeping the active input clear of the frozen product label. */
+.grid-scroll { --product-label-width:210px; min-width:0; max-height:65vh; overflow:auto; scroll-padding-left:calc(var(--product-label-width) + 4px); }
+/* Stable matrix cells avoid focus resets while typing; sticky labels keep large block sets identifiable. */
+.recommendation-grid { border-collapse:separate; border-spacing:0; width:max-content; font-size:.85rem; }
+/* Halve the rate input width so more blocks fit, while keeping the product labels readable. */
+.recommendation-grid th,.recommendation-grid td { box-sizing:border-box; min-width:68px; width:68px; padding:.3rem; border-bottom:1px solid var(--mg-border); background:var(--mg-surface); }
+.recommendation-grid th:first-child { position:sticky; left:0; z-index:1; min-width:var(--product-label-width); width:var(--product-label-width); text-align:left; }
+.recommendation-grid thead th { position:sticky; top:0; z-index:2; background:var(--mg-surface-muted); text-align:left; }
+.recommendation-grid thead th:first-child { z-index:3; }
+.recommendation-grid tbody th { font-weight:500; }
+.recommendation-grid td { text-align:right; }
+.product-label { display:flex; align-items:center; justify-content:space-between; gap:.3rem; }
+.rate-cell { width:62px; max-width:100%; margin-left:auto; border:2px solid transparent; border-radius:4px; }
+/* A quiet outline marks unsaved cells without overwhelming the report's range colours. */
+.rate-cell.changed { border-color:var(--mg-border); background:var(--mg-success-surface); }
+.rate-cell:focus-within { border-color:var(--mg-link); }
+.rate-cell ::deep .dxbl-text-edit { width:100%; }
+.contribution-label,.contribution-value { font-weight:600; color:var(--mg-muted); }
+.editor-error { padding:.65rem; background:var(--mg-danger-surface); color:var(--mg-danger-text); border-radius:5px; }
+.saving { display:inline-flex; align-items:center; gap:.4rem; }
+.remove-confirm-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.6rem; }

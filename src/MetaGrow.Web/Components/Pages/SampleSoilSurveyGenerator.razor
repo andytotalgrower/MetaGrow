@@ -42,7 +42,7 @@
 
     @if (_loading)
     {
-        <div class="generation-loading"><DxWaitIndicator Visible="true" /><span>Loading properties and agronomists…</span></div>
+        <AppLoadingPanel Text="Loading properties and agronomists…" />
     }
     else if (!string.IsNullOrWhiteSpace(_loadError))
     {
@@ -96,7 +96,7 @@
                 <span>@(CanUpload ? "or select several files from your device" : _files.Count >= SampleGenerationBatchRules.MaxFiles ? "The queue is full — remove files or start a new queue" : Busy ? "Please wait for the current operation" : "Select a farm, agronomist and Sample Type first")</span>
                 <DxButton Id="generationCsvSelectButton" Text="@(_uploading ? "Reading CSVs…" : "Select CSV files")"
                           RenderStyle="ButtonRenderStyle.Primary" Enabled="@(CanUpload && !_uploading && !_committing)" />
-                @if (_uploading) { <DxWaitIndicator Visible="true" /> }
+                @if (_uploading) { <AppLoadingPanel Text="Uploading sample data…" /> }
                 <small>@ResultTypeName CSV · up to 10 files · maximum 20 MB each · nothing is written during preview</small>
             </div>
             <DxFileInput @ref="_fileInput"
@@ -153,7 +153,7 @@
                                 @if (_pendingSoilSettings.Contains(file.Id))
                                 {
                                     <DxButton Text="Retry soil template setup" Enabled="@(!Busy)" Click="@(() => SaveGeneratedSoilSettings(file))" />
-                                    @if (_savingSoilSettings) { <DxWaitIndicator Visible="true" /> }
+                                    @if (_savingSoilSettings) { <AppLoadingPanel Text="Saving soil settings…" /> }
                                 }
                                 <div class="queue-receipts">
                                     @foreach (var survey in file.Receipt.Surveys)
@@ -375,7 +375,7 @@
             <DxButton RenderStyle="ButtonRenderStyle.Primary" Enabled="@(!_committing)" Click="CommitAsync">
                 @if (_committing)
                 {
-                    <span class="button-progress"><DxWaitIndicator Visible="true" /> Importing…</span>
+                    <AppLoadingPanel Text="Importing…" />
                 }
                 else
                 {

@@ -5,16 +5,19 @@
 .report-facts { display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; padding:1rem 0 1.5rem; }
 .report-facts span,.report-facts strong,.report-facts small { display:block; }
 /* The complete block list flows across columns and pages instead of imposing a fixed-size cover panel. */
-.block-summary { border:1px solid var(--mg-border); border-radius:8px; padding:1rem 1.2rem; margin:1rem 0 1.5rem; }
+.block-summary { border:1px solid var(--mg-border); border-radius:8px; padding:.6rem .8rem; margin:.75rem 0 1rem; }
 .block-summary-heading { display:flex; align-items:baseline; justify-content:space-between; gap:1rem; margin-bottom:.6rem; break-after:avoid; }
 .block-summary-heading h3 { margin:0; }
 .block-summary-heading > span { color:var(--mg-muted); font-size:.8rem; }
 .block-summary-heading strong { color:var(--mg-text); font-size:1.1rem; }
-.block-summary-list { columns:3 12rem; column-gap:1.5rem; list-style:none; padding:0; margin:0; }
-.block-summary-list li { padding:.3rem 0; break-inside:avoid; overflow-wrap:anywhere; }
+/* A compact comma-separated list preserves coverage without individual list rows. */
+.block-summary-list { font-size:.72rem; line-height:1.5; margin:0; overflow-wrap:anywhere; }
 small,.muted { font-size:.78rem; color:var(--mg-muted); }
 h3 { font-size:1.2rem; margin-top:1.5rem; } h4 { font-size:1rem; margin-bottom:.4rem; }
-.action { border-left:4px solid #639f43; padding:.5rem 1rem; margin:1rem 0; background:var(--mg-surface-muted); }
+/* Compact action cards on screen and paper while retaining the title/body hierarchy and readable text. */
+.action { border-left:4px solid #639f43; padding:.35rem .75rem; margin:.5rem 0; background:var(--mg-surface-muted); }
+.action > h4 { margin:0 0 .15rem; }
+.action > p { margin:0; }
 .preserve-lines { white-space:pre-wrap; overflow-wrap:anywhere; }
 .review-notice { padding:1rem; border:1px solid var(--mg-warning-border); background:var(--mg-warning-surface); color:var(--mg-warning-text); border-radius:6px; }
 .warning-blocks { display:block; color:inherit; margin:.2rem 0 .7rem; }
@@ -26,11 +29,33 @@ td small,th small { display:block; font-size:.66rem; font-weight:400; margin-top
 .results-scroll { max-width:100%; overflow-x:auto; }
 /* Scrollable regions stay keyboard accessible without drawing a border around the whole table. */
 .results-scroll:focus { outline:none; }
+/* Contain saved-content margins so its measured height is independent of a following AI review preview. */
+.recommendation-fit-content { display:flow-root; }
 .results { min-width:680px; }
 /* Six numeric block columns fit beside a readable label; narrow screens can scroll horizontally. */
-.block-amounts { min-width:680px; font-variant-numeric:tabular-nums; }
+/* Share Status Overview's data and section-label type sizes in both screen and print output. */
+.block-amounts { min-width:680px; font-size:var(--report-data-font-size); font-variant-numeric:tabular-nums; }
+.block-amounts .section-row th { font-size:var(--report-section-label-font-size); font-weight:600; }
 .block-amounts th:first-child { width:28%; }
 .block-amounts th,.block-amounts td { padding-left:.35rem; padding-right:.35rem; }
+/* Follow long amount rows across blocks with the existing subtle theme surface, on screen
+   and paper. Contribution section headings retain their separate heading treatment. */
+/* Pending AI rows must not change the alternating shading of the saved rows. */
+.block-amounts tbody tr:nth-child(even of :not(.ai-rate-row)):not(.section-row) > th,
+.block-amounts tbody tr:nth-child(even of :not(.ai-rate-row)):not(.section-row) > td { background:var(--mg-surface-muted); }
+/* Proposed cells keep the saved table's type and column sizes; only colour and a smaller signed line are added. */
+/* Override alternating row shading as well, so changed cells remain highlighted on every product row. */
+.block-amounts.balancing-table tbody tr > td.rate-up { background:var(--mg-info-surface); color:var(--mg-info-text); }
+.block-amounts.balancing-table tbody tr > td.rate-down { background:var(--mg-warning-surface); color:var(--mg-warning-text); }
+.balancing-table td .rate-difference { display:block; margin-top:.15rem; font-size:.9em; line-height:1.1; white-space:nowrap; }
+.balancing-table .below-calculated { display:inline-block; margin-right:.15rem; color:var(--mg-warning-text); font-size:.85em; cursor:help; }
+/* Column ticks sit beside the vertical name, leaving the original header and numeric column widths intact. */
+.balancing-table .block-heading { position:relative; }
+.rate-column-tools { position:absolute; bottom:.15rem; left:.1rem; line-height:1; }
+.rate-row-tools { display:flex; align-items:center; justify-content:space-between; gap:.35rem; }
+.ai-rate-row > th { color:var(--mg-info-text); }
+.rate-column-tools ::deep .rate-apply-icon,.rate-row-tools ::deep .rate-apply-icon { min-width:18px; min-height:18px; padding:1px; font-size:10px; line-height:1; }
+.rate-column-tools ::deep .rate-apply-icon { width:18px; height:18px; }
 .results th:first-child { width:24%; }
 .results .reference-heading { width:18%; text-align:center; }
 /* Measurement rows need less vertical space than the block headings, especially on paper. */
@@ -164,18 +189,28 @@ td small,th small { display:block; font-size:.66rem; font-weight:400; margin-top
 }
 @media(max-width:600px) { .soil-sheet { padding:1rem .65rem; } table { font-size:.7rem; } th,td { padding:.4rem .2rem; } .report-facts { grid-template-columns:1fr; } }
 @media screen {
+    /* The editing grid uses the available workspace width without changing other report cards. */
+    .compact-screen .soil-sheet.recommendation-editing { max-width:none; }
+    /* Staff edit shortcuts use the same screen spacing and never change the printed layout. */
+    .recommendation-tools,.key-action-tools { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; margin:.5rem 0; }
+    /* Widen only selected amount cards. All other sections retain their original portrait width,
+       and narrow windows keep horizontal scrolling rather than shrinking report text. */
+    .compact-screen:has(.landscape-sheet) { max-width:1350px; }
+    .compact-screen .soil-sheet { max-width:920px; margin-left:auto; margin-right:auto; box-sizing:border-box; }
+    .compact-screen .landscape-sheet { max-width:1350px; }
+    .compact-screen:has(.recommendation-editing) { max-width:none; }
     /* Keep each online table continuous. JS shares the actual viewport's spare height
        between rows; a crowded/small viewport scrolls instead of clipping or splitting data. */
-    .compact-screen [data-fit-table] { padding:8px; margin:8px 0; }
+    .compact-screen [data-fit-table] { padding:8px; margin:8px auto; }
     .compact-screen [data-fit-table] table { margin:0; font-size:13px; line-height:1.1; }
-    /* Results use the exact overview type sizes; fitting changes spacing, never the chosen font. */
-    .compact-screen [data-fit-table] .results { font-size:var(--report-data-font-size); }
+    /* All block tables use the overview type sizes; fitting changes spacing, never the chosen font. */
+    .compact-screen [data-fit-table] .results,.compact-screen [data-fit-table] .block-amounts { font-size:var(--report-data-font-size); }
     .compact-screen [data-fit-table] th,.compact-screen [data-fit-table] td { vertical-align:middle; }
     .compact-screen [data-fit-table] tbody tr:not(.section-row):not(.tissue-sources) > th,
     .compact-screen [data-fit-table] tbody tr:not(.section-row):not(.tissue-sources) > td { padding-top:var(--report-row-padding,.5px); padding-bottom:var(--report-row-padding,.5px); }
     .compact-screen [data-fit-table] .section-row th { font-size:12px; line-height:1.1; padding:1px 5px; }
-    .compact-screen .results .section-row th { font-size:var(--report-section-label-font-size); }
-    .compact-screen [data-fit-table] > p { margin:4px 0; font-size:12px; line-height:1.2; }
+    .compact-screen .results .section-row th,.compact-screen .block-amounts .section-row th { font-size:var(--report-section-label-font-size); }
+    .compact-screen [data-fit-table] > p,.compact-screen [data-fit-content] > p { margin:4px 0; font-size:12px; line-height:1.2; }
     /* Share print's numeric column widths so vertical names fit more blocks across the screen. */
     .compact-screen .results,.compact-screen .block-amounts { min-width:var(--block-table-width); }
     .compact-screen .results th:first-child,.compact-screen .results .reference-heading,
@@ -186,6 +221,12 @@ td small,th small { display:block; font-size:.66rem; font-weight:400; margin-top
     .compact-screen .results th.block-heading { padding-right:.4rem; }
     .compact-screen .block-heading > span { display:block; width:fit-content; margin:0 0 0 auto; writing-mode:vertical-rl; transform:rotate(180deg); max-height:96px; overflow-wrap:anywhere; text-align:left; line-height:1.15; }
     .compact-screen .block-heading small { margin:3px 0 0; font-size:var(--report-section-font-size); }
+    /* Amount widths use the shared 0.7 rem data font with the same physical cell insets as print.
+       Matching each heading's right inset keeps its vertical name aligned with the figures. */
+    .compact-screen .requirements-table { --amount-cell-inset:.7mm; }
+    .compact-screen .balancing-table { --amount-cell-inset:1mm; }
+    .compact-screen .block-amounts th,.compact-screen .block-amounts td { padding-left:var(--amount-cell-inset); padding-right:var(--amount-cell-inset); }
+    .compact-screen .block-amounts th.block-heading { padding-right:var(--amount-cell-inset); }
     .compact-screen .history-table .history-date-heading { text-align:right; padding:4px .35rem; vertical-align:bottom; }
     .compact-screen .history-date-heading > span { display:block; width:fit-content; margin:0 0 0 auto; text-align:left; }
     .compact-screen .results-heading { border-bottom:2px solid #639f43; padding-bottom:4px; margin-bottom:4px; }
@@ -201,6 +242,8 @@ td small,th small { display:block; font-size:.66rem; font-weight:400; margin-top
     .compact-screen .results .tissue-sources th,.compact-screen .results .tissue-sources td { padding:2px 5px; font-size:11px; }
 }
 @media print {
+    /* A named page changes the actual PDF/paper orientation, rather than rotating a portrait table. */
+    .landscape-sheet { page:soil-landscape; }
     /* One compact information band replaces the separate title, key, crop and note gaps.
        Results share the overview's type sizes; smaller padding and target badges reclaim row height. */
     .compact-print .results-heading { border-bottom:.5mm solid #639f43; padding-bottom:1.3mm; margin-bottom:1.5mm; }
@@ -239,9 +282,8 @@ td small,th small { display:block; font-size:.66rem; font-weight:400; margin-top
     .compact-print .reference-values > span { font-size:6.5pt; }
     .compact-print .reference-target { min-width:4.5mm; min-height:4.5mm; font-size:7pt; }
     .compact-print .requirements-table tbody th,.compact-print .requirements-table tbody td { padding:.85mm .7mm; }
-    .block-summary { padding:3mm 4mm; margin:3mm 0 5mm; border-radius:1mm; }
-    .block-summary-list { columns:3; column-gap:5mm; }
-    .block-summary-list li { padding:1mm 0; }
+    .block-summary { padding:2mm 3mm; margin:2mm 0 3mm; border-radius:1mm; }
+    .block-summary-list { font-size:7pt; }
     .soil-report { --report-data-font-size:7pt; --report-section-font-size:6.5pt; --report-section-label-font-size:7.5pt; max-width:none; margin:0; color:#25343d; font:9pt/1.4 Arial,sans-serif; --mg-surface:#fff; --mg-surface-muted:#f2f5f1; --mg-text:#25343d; --mg-muted:#55636a; --mg-border:#c3ccc0; --mg-danger-surface:#f9dada; --mg-danger-text:#842029; --mg-warning-surface:#fff0c4; --mg-warning-text:#684d05; --mg-success-surface:#e3f0de; --mg-success-text:#245e2d; }
     /* Preserve the stronger low-range red on paper even when printing from the dark theme. */
     .soil-report { --mg-report-low-surface:#f2a0ad; --mg-report-low-text:#76172a; }

@@ -66,6 +66,9 @@ public sealed class SoilReportAction
 {
     public string Title { get; set; } = "";
     public string Text { get; set; } = "";
+    // Absent on historical/manual advice. Public sharing removes this internal audit evidence.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SoilReportAiActionSource? AiSource { get; set; }
 }
 
 public sealed class SoilReportNote
@@ -194,6 +197,8 @@ public sealed class SoilReportSettings
 
 public sealed class SoilReportEdit
 {
+    // Receipts validate newly accepted AI provenance without adding tables or trusting browser metadata.
+    public List<string> AiSuggestionReceipts { get; set; } = [];
     public long ExpectedVersion { get; set; }
     public Guid ExpectedRevisionId { get; set; }
     public List<SoilReportAction> Actions { get; set; } = [];
