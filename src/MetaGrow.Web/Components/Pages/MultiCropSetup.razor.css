@@ -19,7 +19,8 @@ th, td { text-align: left; padding: .65rem .45rem; border-bottom: 1px solid var(
 th { color: var(--mg-muted); font-size: .85rem; } td.actions { min-width: 4.5rem; flex-wrap: nowrap; }
 .muted { color: var(--mg-muted); font-size: .9rem; }
 .setup-message { padding: .85rem 1rem; border-radius: .4rem; } .error { background: var(--mg-danger-surface); color: var(--mg-danger-text); } .success { background: var(--mg-success-surface); color: var(--mg-success-text); }
-@media (max-width: 1050px) { .setup-workspace { grid-template-columns: 1fr; } .setup-editor { position: static; height: 28rem; grid-row: 1; } }
+/* Size the setup columns against the available workspace, including an open navigation drawer. */
+@container page-content (max-width: 1050px) { .setup-workspace { grid-template-columns: 1fr; } .setup-editor { position: static; height: 28rem; grid-row: 1; } }
 
 .order-controls { display: flex; gap: .35rem; flex-wrap: nowrap; }
 .message-space { min-height: 3rem; }

@@ -18,6 +18,9 @@
     @if (_error.Length > 0) { <p class="ai-warning" role="alert">@_error</p> }
     @if (_review is not null)
     {
+        @* Make optional history/fallback visible without exposing the private source corpus or old customers. *@
+        @if (_review.Batch.HistoricalContextNote.Length > 0)
+        { <p class="ai-guidance" role="status">@_review.Batch.HistoricalContextNote</p> }
         @if (!_review.IsCurrent) { <p class="ai-warning" role="status">Report contents, rates or included blocks changed. Generate suggestions again before accepting these proposals.</p> }
         @if (_review.Batch.Actions.Any(_review.IsAccepted))
         { <DxButton Text="Discard accepted actions from this batch" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!Busy && !_working)" Click="DiscardAccepted" /> }
@@ -61,7 +64,8 @@
 
     // The parent places this same live toolbar in the popup's fixed header; standalone callers keep it inline.
     public RenderFragment Toolbar => @<div class="ai-tools">
-        <DxButton Text="AI Suggestions" IconCssClass="oi oi-lightbulb" Enabled="@(!Busy && !_working)" Click="Generate" />
+        @* The shared AI glyph identifies the feature while the short label keeps the fixed toolbar compact. *@
+        <DxButton Text="Suggestions" IconCssClass="icon icon-ai" Enabled="@(!Busy && !_working)" Click="Generate" />
         <DxButton Text="Accept all" IconCssClass="oi oi-check ai-accept-all-icon" CssClass="ai-accept-button" RenderStyle="ButtonRenderStyle.Info" Enabled="@(_review is not null && !Busy && !_working && _review.IsCurrent && _review.Batch.Actions.Any(proposal => !_review.IsAccepted(proposal) && _review.FindSimilarAction(proposal) is null))" Click="AcceptAll" />
         @if (AddActionGroup.HasDelegate)
         {
@@ -69,7 +73,7 @@
         }
         @if (new Uri(_navigation.Uri).Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
         {
-            <DxButton IconCssClass="oi oi-pulse" aria-label="Test OpenAI connection" title="Test OpenAI connection" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!Busy && !_working)" Click="CheckConnection" />
+            <DxButton IconCssClass="icon icon-ai" aria-label="Test OpenAI connection" title="Test OpenAI connection" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!Busy && !_working)" Click="CheckConnection" />
         }
     </div>;
 

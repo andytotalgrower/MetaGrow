@@ -1,4 +1,9 @@
 <Solution>
+  <Folder Name="/Reference data/">
+    <File Path="src/MetaGrow.Api/App_Data/References/SoilRecommendations.sqlite" />
+    <File Path="docs/historical-soil-recommendations.md" />
+    <File Path="docs/ai-runbooks/rebuild-historical-recommendations.md" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/MetaGrow.Api/MetaGrow.Api.csproj" />
     <Project Path="src/MetaGrow.Shared/MetaGrow.Shared.csproj" />
@@ -7,6 +12,9 @@
   <Folder Name="/tests/">
     <Project Path="tests/MetaGrow.Api.Tests/MetaGrow.Api.Tests.csproj" />
     <Project Path="tests/MetaGrow.Web.Tests/MetaGrow.Web.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/MetaGrow.HistoricalRecommendations/MetaGrow.HistoricalRecommendations.csproj" />
   </Folder>
   <Project Path="../ApiModels/ApiModels.csproj" />
   <Project Path="../Metagen.AccountSettings.Razor/Metagen.AccountSettings.Razor.csproj" />

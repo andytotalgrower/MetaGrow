@@ -26,9 +26,10 @@ public sealed class SoilReportAiRenderingTests
             ParameterView.FromDictionary(new Dictionary<string, object?> { ["Document"] = document, ["KeyActionDraft"] = draft,
                 ["CanSuggestKeyActions"] = true }))).ToHtmlString());
         Assert.Single(Regex.Matches(html, "Constructive unsaved summary"));
-        Assert.Contains("AI-generated draft actions", html); Assert.Contains("AI Suggestions", html);
+        Assert.Contains("AI-generated draft actions", html); Assert.Contains(">Suggestions<", html);
+        Assert.Contains("icon-ai", html);
         var printed = html[html.IndexOf("class=\"printed-report\"", StringComparison.Ordinal)..];
-        Assert.DoesNotContain("Constructive unsaved summary", printed); Assert.DoesNotContain("AI Suggestions", printed);
+        Assert.DoesNotContain("Constructive unsaved summary", printed); Assert.DoesNotContain(">Suggestions<", printed);
         Assert.Empty(document.Actions);
     }
 
@@ -45,7 +46,9 @@ public sealed class SoilReportAiRenderingTests
         var draft = new SoilReportEdit { Actions = [new() { Title = "Manual", Text = "Keep existing advice" }] };
         var html = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<SoilReportAiActions>(
             ParameterView.FromDictionary(new Dictionary<string, object?> { ["SurveyId"] = 10, ["Draft"] = draft }))).ToHtmlString());
-        Assert.Contains("AI Suggestions", html); Assert.Contains("Test OpenAI connection", html);
+        Assert.Contains(">Suggestions<", html); Assert.Contains("Test OpenAI connection", html);
+        // Both the generator and development-only connection check share the same AI identity.
+        Assert.Equal(2, Regex.Matches(html, "icon-ai").Count);
         Assert.Contains("Review the supporting facts", html); Assert.Equal("Manual", Assert.Single(draft.Actions).Title);
     }
 

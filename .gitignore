@@ -492,3 +492,7 @@ src/MetaGrow.Api/App_Data/keys/
 
 # Generated output at the repository root.
 /output/
+
+# Local historical recommendation corpus, journals and replacement copies contain customer source data.
+/src/MetaGrow.Api/App_Data/References/*.sqlite*
+/src/MetaGrow.Api/App_Data/References/*.db*

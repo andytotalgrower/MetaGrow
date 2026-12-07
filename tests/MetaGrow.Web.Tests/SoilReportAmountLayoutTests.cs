@@ -69,7 +69,7 @@ public sealed class SoilReportAmountLayoutTests
     [Theory]
     [InlineData(SoilReportSection.RequiredAmounts)]
     [InlineData(SoilReportSection.BalanceRecommendations)]
-    public void Nineteen_blocks_with_twenty_standard_measurements_fit_one_landscape_page(SoilReportSection section)
+    public void Nineteen_blocks_with_standard_measurements_keep_readable_amounts_and_matching_effect_spacing(SoilReportSection section)
     {
         var report = Example(19, 20);
         // Exercise the real range of label lengths and fractional widths without storing farm data.
@@ -93,16 +93,28 @@ public sealed class SoilReportAmountLayoutTests
         report.Blocks[0].Recommendations[0].Reason = "Adjusted for application conditions.";
         var before = JsonSerializer.Serialize(report);
         var layout = SoilReportAmountLayoutService.Layout(report, section);
-        Assert.True(layout.Landscape);
-        Assert.Equal(1, layout.PageCount);
-        var page = Assert.Single(layout.Pages);
-        Assert.Equal(19, page.Blocks.Length);
-        if (section == SoilReportSection.RequiredAmounts) Assert.Equal(20, page.Requirements.Count);
+        if (section == SoilReportSection.RequiredAmounts)
+        {
+            Assert.True(layout.Landscape);
+            Assert.Equal(1, layout.PageCount);
+            var page = Assert.Single(layout.Pages);
+            Assert.Equal(19, page.Blocks.Length);
+            Assert.Equal(20, page.Requirements.Count);
+        }
         else
         {
-            Assert.Equal(3, page.Products.Count);
-            Assert.True(page.ShowContributions);
-            Assert.Single(page.Adjustments);
+            // The effect matrix now uses the same print padding as recommendations. Its
+            // additional rows need two pages; portrait wins the page-count tie without shrinking text.
+            Assert.False(layout.Landscape);
+            Assert.Equal(2, layout.PageCount);
+            Assert.Equal(report.ReportedBlocks, layout.Pages.SelectMany(page => page.Blocks));
+            Assert.All(layout.Pages, page =>
+            {
+                Assert.Equal(3, page.Products.Count);
+                Assert.True(page.ShowContributions);
+                Assert.True(page.ShowPlannedEffects);
+            });
+            Assert.Single(layout.Pages.SelectMany(page => page.Adjustments));
         }
         Assert.Equal(before, JsonSerializer.Serialize(report));
     }

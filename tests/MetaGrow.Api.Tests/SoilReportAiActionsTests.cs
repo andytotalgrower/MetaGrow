@@ -49,7 +49,7 @@ public sealed class SoilReportAiActionsTests
         var json = JsonSerializer.Serialize(new { summary = new { text = summary, fact_ids = new[] { "F1" } },
             actions = new[] { new { title = "Sulphur", text, fact_ids = new[] { "F1" } } } });
         if (!valid) Assert.Throws<InvalidOperationException>(() => SoilReportAiActions.Parse(json, "model", document, 3, SoilReportAiContextBuilder.Build(document)));
-        else Assert.Equal("soil-key-actions-v3", SoilReportAiActions.Parse(json, "model", document, 3, SoilReportAiContextBuilder.Build(document)).PromptVersion);
+        else Assert.Equal("soil-key-actions-v5", SoilReportAiActions.Parse(json, "model", document, 3, SoilReportAiContextBuilder.Build(document)).PromptVersion);
     }
 
     [Theory]
@@ -242,6 +242,8 @@ public sealed class SoilReportAiActionsTests
     [Theory]
     [InlineData("soil-key-actions-v2")]
     [InlineData("soil-key-actions-v3")]
+    [InlineData("soil-key-actions-v4")]
+    [InlineData("soil-key-actions-v5")]
     public void Receipts_allow_human_edits_replace_untrusted_metadata_and_reject_changed_context_or_actor(string promptVersion)
     {
         var previous = Document(); var reviewed = Clone(previous); var receipts = new SoilReportAiReceipts(new EphemeralDataProtectionProvider());

@@ -11,7 +11,8 @@
 .queue-error,.queue-receipts { grid-column:1/-1; margin:0; }
 .queue-error { color:var(--bs-danger,#b42318); overflow-wrap:anywhere; }
 .file-review-hint { margin-top:1rem; font-weight:600; }
-@media (max-width:700px) { .queue-file { grid-template-columns:1fr; } .queue-file-actions { justify-content:flex-start; } }
+/* Keep queued-file actions readable within the shared page-content workspace. */
+@container page-content (max-width:700px) { .queue-file { grid-template-columns:1fr; } .queue-file-actions { justify-content:flex-start; } }
 .generation-toolbar { display:flex; gap:.65rem; margin-top:.35rem; }
 .generation-loading { display:flex; align-items:center; justify-content:center; gap:.75rem; min-height:12rem; }
 .generation-hero { display:flex; align-items:flex-end; justify-content:space-between; gap:1.5rem; padding:1.8rem 2rem; border-radius:1rem; color:#fff; background:linear-gradient(125deg,#173c50 0%,#1f6371 58%,#34816f 100%); box-shadow:0 .8rem 2.2rem rgba(18,56,72,.18); }

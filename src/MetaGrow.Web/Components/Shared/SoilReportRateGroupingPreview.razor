@@ -2,7 +2,7 @@
 
 @* Review notes accompany the inline AI rows; all apply controls live in the existing recommendation table. *@
 <section class="rate-grouping-preview no-print" aria-label="AI rate grouping preview">
-    <div class="preview-heading"><h3>AI Rate Grouping</h3><p>@Batch.Changes.Count highlighted rate changes remaining · kg/ha</p></div>
+    <div class="preview-heading"><h3>Group Rates</h3><p>@Batch.Changes.Count highlighted rate changes remaining · kg/ha</p></div>
     <AppLoadingPanel Visible="Busy" Text="Applying grouped rates…" />
     @if (Batch.Note.Length > 0) { <p role="status">@Batch.Note</p> }
     @* Equal note columns reduce scrolling; narrow screens retain the same reading order in one column. *@

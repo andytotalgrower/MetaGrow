@@ -8,9 +8,9 @@ using MetaGrow.Shared.Models;
 namespace MetaGrow.Api.Services.SoilReports;
 
 /// <summary>Only summarises the report's supplied evidence; agronomists remain responsible for accepting its wording.</summary>
-public sealed class SoilReportAiActions(OpenAiResponseService _openAi)
+public sealed class SoilReportAiActions(OpenAiResponseService _openAi, SoilReportHistoricalRecommendations _history)
 {
-    public const string _promptVersion = "soil-key-actions-v3";
+    public const string _promptVersion = "soil-key-actions-v5";
     private const string _instructions = """
         Draft concise key action groups for an agronomist reviewing a MetaGrow soil/tissue report.
         ALWAYS begin with a Summary, followed by relevant, more detailed product/nutrient action groups.
@@ -38,6 +38,19 @@ public sealed class SoilReportAiActions(OpenAiResponseService _openAi)
         unless they already appear explicitly in the supplied report advice. Additional products are a later release.
         General benefit statements may use approved Agronomist guidance facts alongside report evidence;
         never turn a general benefit into a guaranteed yield outcome.
+        Historical examples are optional precedents selected from earlier linked recommendations and
+        comparable raw chemistry. Use them only to help prioritise existing products and organise wording.
+        They do not establish deficiencies, efficacy, benefit claims, rates, timings or new advice for this report.
+        Approved MetaGrow reports may also supply FINAL KEY ACTION WRITING EXAMPLES. These describe the
+        whole historical report, not the matched sample or any current block. Use their organization and
+        wording style only where current report facts independently support the advice. Never transfer
+        historical diagnoses, block scope, products, application schedules or claims to the current report.
+        Withheld historical identities, blocks and values are placeholders, never content to repeat.
+        The origin label distinguishes manual, AI-edited and AI-reviewed wording. Repeated AI-assisted
+        wording is not independent agronomic evidence and must not create or reinforce a new rule.
+        Every action, including Summary, MUST cite current report facts; historical/guidance facts alone are insufficient.
+        Every numerical claim must be supported by cited current report facts, never by a historical example.
+        Do not mention historical customers, examples, comparisons, source IDs or retrieval in grower-facing advice.
         Rate ranges and t/ha equivalents may be quoted ONLY from the supplied reviewed-rate overview facts.
         Preserve block-specific exceptions; a group range is not a new blanket rate for every block.
         Cite all supporting fact IDs for each action. Every number must appear in its cited facts.
@@ -59,9 +72,10 @@ public sealed class SoilReportAiActions(OpenAiResponseService _openAi)
         return new(true, response.Model, response.InputTokens, response.OutputTokens);
     }
 
-    public async Task<SoilReportAiActionBatch> Generate(SoilReportDocument document, long version, CancellationToken cancellationToken)
+    public async Task<SoilReportAiActionBatch> Generate(SoilReportDocument document, long version, string accessToken, CancellationToken cancellationToken)
     {
-        var context = SoilReportAiContextBuilder.Build(document);
+        var historical = await _history.LookupAsync(document, accessToken, cancellationToken);
+        var context = SoilReportAiContextBuilder.Build(document, historical);
         var response = await _openAi.GenerateAsync(_instructions + "\n" + SoilReportAiAgronomistGuidance._instructions,
             JsonSerializer.Serialize(context.Facts), _schema, 8000, cancellationToken);
         return Parse(response.Text, response.Model, document, version, context);
@@ -78,7 +92,8 @@ public sealed class SoilReportAiActions(OpenAiResponseService _openAi)
             var summaryText = output.Summary.Text;
             if (string.IsNullOrWhiteSpace(summaryText) || SentenceCount(summaryText) != 1
                 || output.Actions.Count > 2 && Numbers(summaryText).Any()) throw new JsonException();
-            var batch = new SoilReportAiActionBatch { RevisionId = document.Id, Version = version, ContextHash = context.Hash, Model = model, PromptVersion = _promptVersion };
+            var batch = new SoilReportAiActionBatch { RevisionId = document.Id, Version = version, ContextHash = context.Hash,
+                Model = model, PromptVersion = _promptVersion, HistoricalContextNote = context.HistoricalNote };
             var generationId = Guid.NewGuid();
             var facts = context.Facts.ToDictionary(fact => fact.Id);
             // A separate required schema field makes Summary first deterministic, independent of model ordering.
@@ -91,11 +106,15 @@ public sealed class SoilReportAiActions(OpenAiResponseService _openAi)
                     || action.FactIds.Count == 0 || action.FactIds.Count > 80 || action.FactIds.Any(id => id is null || !facts.ContainsKey(id)))
                     throw new JsonException();
                 var evidence = action.FactIds.Distinct().Select(id => facts[id]).ToList();
-                if (evidence.All(fact => fact.Block == SoilReportAiAgronomistGuidance._factGroup)
+                var reportEvidence = evidence.Where(fact => fact.Block != SoilReportAiAgronomistGuidance._factGroup
+                    && fact.Block != SoilReportHistoricalRecommendations._factGroup).ToList();
+                if (reportEvidence.Count == 0
                     || SentenceCount(action.Text) > (action.Title == "Summary" ? 1 : 3)) throw new JsonException();
                 var text = action.Text;
                 var title = action.Title;
-                var numbers = Numbers(string.Join(" ", evidence.Select(fact => fact.Text))).ToHashSet();
+                // Sanitized historical labels are context markers, never acceptable grower-facing advice.
+                if (Regex.IsMatch(title + " " + text, @"\[(?:historical (?:block|identity|value)|withheld)\]", RegexOptions.IgnoreCase)) throw new JsonException();
+                var numbers = Numbers(string.Join(" ", reportEvidence.Select(fact => fact.Text))).ToHashSet();
                 if (Numbers(title + " " + text).Any(number => !numbers.Contains(number))) throw new JsonException();
                 // References resolve on the server. An invented block alias never becomes credible client advice.
                 foreach (Match alias in Regex.Matches(title + " " + text, @"\[B\d+\]"))
@@ -117,6 +136,9 @@ public sealed class SoilReportAiActions(OpenAiResponseService _openAi)
                     GenerationId = generationId, SuggestionId = Guid.NewGuid(), InputHash = document.InputHash,
                     ContextHash = context.Hash, Model = model, PromptVersion = _promptVersion, GeneratedUtc = DateTime.UtcNow,
                     OriginalTitle = title.Trim(), OriginalText = text.Trim(),
+                    HistoricalContextHash = context.HistoricalHash,
+                    HistoricalReferences = action.FactIds.Distinct().Where(context.HistoricalReferences.ContainsKey)
+                        .Select(id => context.HistoricalReferences[id]).ToList(),
                     Evidence = evidence.Select(fact => $"{(context.BlockNames.TryGetValue(fact.Block, out var name) ? name : fact.Block)}: {fact.Text}").ToList()
                 } });
             }

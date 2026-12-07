@@ -12,8 +12,9 @@ public static class SoilReportPresentation
 
     // Allowable N/P inputs are mandatory whenever the included report contains sugarcane.
     // Saved input rows also identify older revisions whose crop text is incomplete.
-    public static bool RequiresSugarInputs(SoilReportDocument document) => document.Options.IncludeSoil
-        && document.ReportedBlocks.Any(block => block.SugarInputs.Count > 0 || IsSugarcane(block));
+    public static IEnumerable<SoilReportBlock> SugarInputBlocks(SoilReportDocument document) => document.Options.IncludeSoil
+        ? document.ReportedBlocks.Where(block => block.SugarInputs.Count > 0 || IsSugarcane(block)) : [];
+    public static bool RequiresSugarInputs(SoilReportDocument document) => SugarInputBlocks(document).Any();
     public static bool IsSugarcane(SoilReportBlock block) => (block.Crop ?? "").Contains("sugar", StringComparison.OrdinalIgnoreCase);
 
     // Reserve the larger crop line(s) before print rows are fitted; the right-hand brand keeps 45 mm.

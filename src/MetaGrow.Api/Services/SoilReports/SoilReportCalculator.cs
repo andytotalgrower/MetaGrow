@@ -10,7 +10,8 @@ namespace MetaGrow.Api.Services.SoilReports;
 /// <summary>Pure calculation pipeline. Legacy rule order is intentional; rendering and database access cannot change recommendations.</summary>
 public sealed partial class SoilReportCalculator(SoilReportDefinitions _definitions)
 {
-    public const string _engineVersion = "soil-tissue-4";
+    // A new engine identifies corrected per-hectare sugar potassium calculations without rewriting saved revisions.
+    public const string _engineVersion = "soil-tissue-5";
 
     public SoilReportDocument Calculate(SoilReportSource source, int regionId, IReadOnlyCollection<SoilReportNotSampled>? notSampled = null,
         IReadOnlyCollection<SoilReportManualMatch>? manualMatches = null, IReadOnlyCollection<SoilReportManualMatch>? tissueMatches = null)
@@ -136,8 +137,7 @@ public sealed partial class SoilReportCalculator(SoilReportDefinitions _definiti
             source.Survey.AgronomistId, source.Survey.AgronomistName, source.Survey.CreatedBy, agronomist?.Email, agronomist?.MobilePhone,
             SurveySamples = samples.OrderBy(item => item.ItemId).Select(item => new { item.ItemId, item.BlockId, item.BlockName,
                 item.CropTypeId, item.CropTypeName, item.BarcodeId, item.LabRefNo, item.LabId, item.TestTypeId }),
-            // Area is used only by the explicitly flagged legacy sugar potassium rule.
-            Areas = source.Survey.Blocks.OrderBy(item => item.BlockId).ThenBy(item => item.BlockName).Select(item => new { item.BlockId, item.BlockName, item.Size }),
+            // All recommendations are per hectare; block area no longer affects a calculated rate or its fingerprint.
             source.Template, Targets = source.Targets.OrderBy(item => item.TargetId).ThenBy(item => item.BalanceProductId),
             Samples = source.Samples.OrderBy(item => item.LabSoilId), History = source.History.OrderBy(item => item.LabSoilId),
             Products = source.Products.OrderBy(item => item.SoilTestProductId), source.ProductLimits, source.SugarInputs,

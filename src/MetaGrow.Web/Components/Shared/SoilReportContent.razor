@@ -45,7 +45,7 @@
         @* This explicit shortcut opens staff review and requests suggestions there, without altering saved advice. *@
         @if (!PrintLayout && CanSuggestKeyActions && SoilReportAiDraftRules.CanRequestSuggestions(Document))
         {
-            <div class="key-action-tools no-print"><DxButton Text="AI Suggestions" IconCssClass="oi oi-lightbulb" Click="SuggestKeyActions" /></div>
+            <div class="key-action-tools no-print"><DxButton Text="Suggestions" IconCssClass="icon icon-ai" Click="SuggestKeyActions" /></div>
         }
         @{ var displayedActions = !PrintLayout && KeyActionDraft is not null ? KeyActionDraft : Document.Actions; }
         @if (!PrintLayout && KeyActionDraft is not null)
@@ -179,7 +179,7 @@
                 @if (!PrintLayout && CanEditRecommendations || !PrintLayout && HasRateChanges)
                 {
                     <div class="recommendation-tools">
-                        @if (CanEditRecommendations) { <DxButton Text="Edit recommendations" IconCssClass="oi oi-pencil" Click="EditRecommendations" /><DxButton Text="AI Rate Grouping" IconCssClass="oi oi-list" RenderStyle="ButtonRenderStyle.Info" Enabled="CanGroupRecommendations" Click="GroupRecommendations" /> }
+                        @if (CanEditRecommendations) { <DxButton Text="Edit" IconCssClass="oi oi-pencil" Click="EditRecommendations" /><DxButton Text="Group Rates" IconCssClass="icon icon-ai" RenderStyle="ButtonRenderStyle.Info" Enabled="CanGroupRecommendations" Click="GroupRecommendations" /> }
                         @if (HasRateChanges) { <DxButton Text="Apply All" IconCssClass="oi oi-check" RenderStyle="ButtonRenderStyle.Info" Enabled="CanApplyRateChanges" Click="@(() => ApplyRateGrouping.InvokeAsync(new()))" /> }
                     </div>
                 }
@@ -196,6 +196,13 @@
                 }
                 }
                 </div>
+                @* Effects use reviewed rates and stay outside table fitting, including on shared and printed reports. *@
+                @if (page.ShowPlannedEffects)
+                {
+                    @* Screen tables scroll independently, so effects always retain visible block identities. *@
+                    <SoilReportPlannedEffect Document="Document" Blocks="page.Blocks" PrintLayout="PrintLayout"
+                                            ShowBlockHeadings="@(!PrintLayout || page.Products.Count == 0 && !page.ShowContributions)" />
+                }
                 @if (!PrintLayout && RecommendationsEditor is null && RateGroupingBatch is not null)
                 {
                     <SoilReportRateGroupingPreview Batch="RateGroupingBatch" Busy="RateGroupingBusy" />
@@ -241,19 +248,48 @@
             }
         }
     }
-    @if (reportSection == SoilReportSection.SugarInputs && Document.Options.IncludeSoil && Show(SoilReportSection.SugarInputs, Document.Options.ShowSugarInputs))
+    @if (reportSection == SoilReportSection.SugarInputs)
     {
-        @foreach (var block in Included.Where(block => block.SugarInputs.Count > 0 || SoilReportPresentation.IsSugarcane(block)))
+        // The same blocks that make this section mandatory supply the columns, in report order.
+        var sugarBlocks = SoilReportPresentation.SugarInputBlocks(Document).ToArray();
+        @if (sugarBlocks.Length > 0)
         {
+            var missing = sugarBlocks.Where(block => block.SugarInputs.Count == 0).Select(block => block.Name).ToArray();
             <section class="soil-sheet">
                 <SoilReportSheetHeader Document="Document" Brand="Brand" Title="Sugarcane Allowable Inputs" />
-                <h3>@block.Name</h3>
-                @if (block.SugarInputs.Count == 0) { <p>Allowable nitrogen and phosphorus inputs are unavailable. Complete the sugarcane input calculations before finalising this report.</p> }
-                else
+                @if (missing.Length > 0)
                 {
-                <table><thead><tr><th>Nutrient</th><th>Stage</th><th>District yield</th><th>Input kg/ha</th></tr></thead><tbody>
-                    @foreach (var item in block.SugarInputs) { <tr><th>@item.Nutrient</th><td>@item.Stage</td><td>@Format(item.DistrictYield > 0 ? item.DistrictYield : null, "#,##0")</td><td>@Format(item.Amount, "#,##0.##")</td></tr> }
-                </tbody></table>
+                    <p>Allowable nitrogen and phosphorus inputs are unavailable for @string.Join(", ", missing). Complete the sugarcane input calculations before finalising this report.</p>
+                }
+                @if (missing.Length < sugarBlocks.Length)
+                {
+                    // Match saved rates by rule across blocks. A revision may have different rows or row orders in each block.
+                    var rows = sugarBlocks.SelectMany(block => block.SugarInputs.Select(input => (block, input)))
+                        .GroupBy(item => (item.input.Nutrient, item.input.Stage, item.input.DistrictYield))
+                        .Select(group => new { group.Key, Amounts = group.ToLookup(item => item.block, item => Format(item.input.Amount, "#,##0.##")) }).ToArray();
+                    var columnGroups = PrintLayout ? sugarBlocks.Chunk(_sugarBlocksPerPrintGroup).ToArray() : [sugarBlocks];
+                    <div class="results-scroll" role="region" aria-label="Sugarcane allowable inputs" tabindex="0">
+                        <table class="sugar-inputs" style="@($"--sugar-block-count:{columnGroups[0].Length}")">
+                            <caption>Allowable nutrient inputs (kg/ha)</caption>
+                            @if (columnGroups.Length == 1) { <thead>@SugarInputHeadings(sugarBlocks)</thead> }
+                            @foreach (var columns in columnGroups)
+                            {
+                                <tbody>
+                                    @* Wide printed tables continue vertically with their own block names in each group. *@
+                                    @if (columnGroups.Length > 1) { @SugarInputHeadings(columns) }
+                                    @foreach (var row in rows)
+                                    {
+                                        <tr><th scope="row">@row.Key.Nutrient</th><td>@row.Key.Stage</td><td>@Format(row.Key.DistrictYield > 0 ? row.Key.DistrictYield : null, "#,##0")</td>
+                                            @foreach (var block in columns)
+                                            {
+                                                <td title="@(row.Amounts.Contains(block) ? null : "Input unavailable")">@string.Join(", ", row.Amounts[block].DefaultIfEmpty("—"))</td>
+                                            }
+                                        </tr>
+                                    }
+                                </tbody>
+                            }
+                        </table>
+                    </div>
                 }
             </section>
         }
@@ -395,6 +431,8 @@
 @code {
     // Ten survey columns plus a 24 mm trend fit the same 186 mm portrait content width.
     private const int _historyRoundsPerPage = 10;
+    // Ten numeric columns leave room for the nutrient, stage and yield labels on a portrait page.
+    private const int _sugarBlocksPerPrintGroup = 10;
     // Instance-specific anchors keep saved revision previews separate and preserve shared-link URL tokens.
     private readonly string _anchorPrefix = "soil-block-" + Guid.NewGuid().ToString("N");
     private readonly Dictionary<string, ElementReference> _detailAnchors = [];
@@ -425,10 +463,13 @@
     [Parameter] public bool IncludePrintFooter { get; set; } = true;
     private ReportBrandOption Brand => ReportBranding.Get(BrandKey);
     private List<SoilReportBlock> Included => Document.ReportedBlocks;
-    // Mandatory sugarcane N/P inputs override old revision switches and personal/template defaults.
     private bool Show(SoilReportSection section, bool legacy = true) => section == SoilReportSection.Cover
-        || section == SoilReportSection.SugarInputs && SoilReportPresentation.RequiresSugarInputs(Document)
         || (Sections?.Includes(section) ?? legacy);
+    // Block headings identify the saved amounts in both the continuous screen table and its printed column groups.
+    private static RenderFragment SugarInputHeadings(SoilReportBlock[] blocks) => @<tr class="sugar-input-headings">
+        <th scope="col">Nutrient</th><th scope="col">Crop stage</th><th scope="col">District yield potential (t cane/ha)</th>
+        @foreach (var block in blocks) { <th class="block-heading" scope="col"><span>@block.Name</span></th> }
+    </tr>;
     protected override void OnParametersSet()
     {
         // Re-evaluate for live section switches and edited reports without changing the saved document.

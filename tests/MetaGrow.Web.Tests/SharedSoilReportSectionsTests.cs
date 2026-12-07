@@ -39,7 +39,7 @@ public sealed class SharedSoilReportSectionsTests
         // CSS scopes and per-instance block-anchor GUIDs differ between renders; section contents and order must still match exactly.
         static string Normalise(string html) => Regex.Replace(Regex.Replace(html, @"\s+b-[a-z0-9]+(?:="""")?", ""), @"soil-block-[a-f0-9]{32}", "soil-block-instance");
         Assert.Contains(Normalise(expected), Normalise(shared)); Assert.DoesNotContain(">Status Overview</h2>", shared);
-        Assert.DoesNotContain("AI Suggestions", shared);
+        Assert.DoesNotContain(">Suggestions<", shared);
     }
 
     private sealed class SharedPageActivator(SoilReportDocument _document, SoilReportSectionPreference _sections) : IComponentActivator

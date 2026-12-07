@@ -87,6 +87,12 @@ builder.Services.AddSingleton<OpenAiResponseService>();
 builder.Services.AddSingleton<MetaGrow.Api.Services.SoilReports.SoilReportAiReceipts>();
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportAiActions>();
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportAiRateGrouping>();
+// Cache the small SQLite seed projection; chemistry is always fetched with the requesting staff token.
+builder.Services.AddSingleton<MetaGrow.Api.Services.SoilReports.ISoilReportHistoricalCaseStore, MetaGrow.Api.Services.SoilReports.SoilReportHistoricalCaseStore>();
+// Approval eligibility is queried afresh; only immutable revision projections use the shared memory cache.
+builder.Services.AddMemoryCache();
+builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.ISoilReportApprovedHistoricalCaseStore, MetaGrow.Api.Services.SoilReports.SoilReportApprovedHistoricalCaseStore>();
+builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportHistoricalRecommendations>();
 
 var dataProtectionKeysPath = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "keys");
 Directory.CreateDirectory(dataProtectionKeysPath);
@@ -112,6 +118,15 @@ builder.Services.AddHttpClient<ITgsApiService, TgsApiService>(client =>
         client.BaseAddress = new Uri(developmentBaseUrl);
 });
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddHttpClient<MetaGrow.Api.Services.SoilReports.ISoilReportHistoricalChemistrySource,
+    MetaGrow.Api.Services.SoilReports.TgsSoilReportHistoricalChemistrySource>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(20);
+    var developmentBaseUrl = builder.Configuration["TgsApi:DevelopmentBaseUrl"];
+    if (builder.Environment.IsDevelopment() && !string.IsNullOrWhiteSpace(developmentBaseUrl))
+        client.BaseAddress = new Uri(developmentBaseUrl);
+}) // A redirect must never forward the delegated staff header to a different host.
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
 builder.Services.AddRateLimiter(options =>
 {

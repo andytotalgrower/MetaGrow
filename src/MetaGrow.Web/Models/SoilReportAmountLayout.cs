@@ -18,5 +18,7 @@ public sealed class SoilReportAmountPage(SoilReportBlock[] blocks)
     public List<string> Contributions { get; } = [];
     public bool ShowContributions => Contributions.Count > 0;
     public List<SoilReportAdjustment> Adjustments { get; } = [];
+    // Effects belong to the final saved-rate page for this block group, not every product continuation.
+    public bool ShowPlannedEffects { get; set; }
     internal int EstimatedPageCount { get; set; } = 1;
 }

@@ -744,19 +744,77 @@ public sealed class SoilReportRenderingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Sugarcane_inputs_are_mandatory_despite_hidden_personal_or_template_preferences(bool print)
+    public async Task Mandatory_sugar_inputs_share_one_table_and_match_each_blocks_saved_rules(bool print)
     {
-        var report = Example(); report.Blocks = report.Blocks.Take(2).ToList();
+        var report = Example();
         report.Options.ShowSugarInputs = false;
         report.Blocks[0].Crop = "Sugarcane";
-        report.Blocks[0].SugarInputs = [new() { Nutrient = "Nitrogen", Stage = "Plant", Amount = 150 },
+        report.Blocks[0].SugarInputs = [new() { Nutrient = "Nitrogen", Stage = "Plant", DistrictYield = 100, Amount = 150 },
             new() { Nutrient = "Phosphorus", Stage = "Plant", Amount = 20 }];
-        var preference = new SoilReportSectionPreference { HiddenSections = [SoilReportSection.SugarInputs] };
+        // Older revisions can identify a block by saved rows alone. Its order and rule set can differ.
+        report.Blocks[1].Crop = "";
+        report.Blocks[1].SugarInputs = [new() { Nutrient = "Phosphorus", Stage = "Plant", Amount = 0 },
+            new() { Nutrient = "Nitrogen", Stage = "Plant", DistrictYield = 100, Amount = 125.5 },
+            new() { Nutrient = "Nitrogen", Stage = "Ratoon", DistrictYield = 100, Amount = 130 },
+            new() { Nutrient = "Nitrogen", Stage = "Plant", DistrictYield = 120, Amount = 165 }];
+        report.Blocks[2].Crop = report.Blocks[3].Crop = "Sugarcane";
+        report.Blocks[3].Excluded = true;
+        var preference = new SoilReportSectionPreference { HiddenSections = Enum.GetValues<SoilReportSection>().ToList() };
         var before = JsonSerializer.Serialize(report);
         var html = await Render(report, print, preference);
-        Assert.Contains(">Sugarcane Allowable Inputs</h2>", html);
-        Assert.Contains(">Nitrogen</th>", html); Assert.Contains(">Phosphorus</th>", html);
+        Assert.Single(Regex.Matches(html, ">Sugarcane Allowable Inputs</h2>"));
+        var table = Assert.Single(Regex.Matches(html, "<table[^>]*>.*?</table>", RegexOptions.Singleline)).Value;
+        Assert.Equal(["Block 1", "Block 2", "Block 3"], Regex.Matches(table, @"<span[^>]*>(Block \d+)</span>")
+            .Select(match => match.Groups[1].Value).ToArray());
+        // Read the visible row text so scoped CSS attributes and HTML entity encoding do not affect the assertions.
+        var values = Regex.Matches(table, @"<tbody[^>]*>(.*?)</tbody>", RegexOptions.Singleline).Single().Groups[1].Value;
+        var rows = Regex.Matches(values, @"<tr[^>]*>(.*?)</tr>", RegexOptions.Singleline).Select(row =>
+            string.Join("|", Regex.Matches(row.Value, @"<t[hd][^>]*>([^<]*)</t[hd]>")
+                .Select(cell => System.Net.WebUtility.HtmlDecode(cell.Groups[1].Value)))).ToArray();
+        Assert.Equal(["Nitrogen|Plant|100|150|125.5|—", "Phosphorus|Plant||20|0|—",
+            "Nitrogen|Ratoon|100|—|130|—", "Nitrogen|Plant|120|—|165|—"], rows);
+        Assert.Contains("inputs are unavailable for Block 3.", html);
         Assert.Equal(before, JsonSerializer.Serialize(report));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Missing_sugar_calculations_name_the_affected_blocks_once(bool print)
+    {
+        var report = Example();
+        report.Blocks[0].Crop = report.Blocks[1].Crop = "Sugarcane";
+        var preference = new SoilReportSectionPreference { HiddenSections = Enum.GetValues<SoilReportSection>().ToList() };
+        var html = await Render(report, print, preference);
+        // An empty set of calculations still requires the section and a clear explanation.
+        Assert.Single(Regex.Matches(html, ">Sugarcane Allowable Inputs</h2>"));
+        Assert.Contains("inputs are unavailable for Block 1, Block 2.", html);
+        Assert.DoesNotContain("<table", html);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Large_sugar_reports_show_every_blocks_rate_once(bool print)
+    {
+        // Cross the portrait column limit and use distinct amounts to detect omitted or repeated blocks.
+        var report = new SoilReportDocument
+        {
+            Blocks = Enumerable.Range(1, 24).Select(index => new SoilReportBlock
+            {
+                Name = $"Cane {index}", LabSoilId = index,
+                SugarInputs = [new() { Nutrient = "Nitrogen", Stage = "Plant", Amount = 150 + index }]
+            }).ToList()
+        };
+        var preference = new SoilReportSectionPreference { HiddenSections = Enum.GetValues<SoilReportSection>().ToList() };
+        var html = await Render(report, print, preference);
+        Assert.Single(Regex.Matches(html, ">Sugarcane Allowable Inputs</h2>"));
+        var table = Assert.Single(Regex.Matches(html, "<table[^>]*>.*?</table>", RegexOptions.Singleline)).Value;
+        foreach (var index in Enumerable.Range(1, report.Blocks.Count))
+        {
+            Assert.Single(Regex.Matches(table, $">Cane {index}</span>"));
+            Assert.Single(Regex.Matches(table, $">{150 + index}</td>"));
+        }
     }
 
     [Theory]
@@ -814,11 +872,11 @@ public sealed class SoilReportRenderingTests
         Assert.Single(Regex.Matches(html, "data-grid-draft"));
         Assert.Contains("printed-report", html);
         // The summary shortcut belongs to the authenticated screen, not the second print copy.
-        Assert.Single(Regex.Matches(html, "AI Suggestions"));
+        Assert.Single(Regex.Matches(html, ">Suggestions<"));
         var shared = await Render(report);
-        Assert.DoesNotContain("Edit recommendations", shared);
+        Assert.DoesNotContain(">Edit<", shared);
         Assert.DoesNotContain("data-grid-draft", shared);
-        Assert.DoesNotContain("AI Suggestions", shared);
+        Assert.DoesNotContain(">Suggestions<", shared);
     }
 
     private static async Task<string> Render(SoilReportDocument document, bool print = false, SoilReportSectionPreference? sections = null)

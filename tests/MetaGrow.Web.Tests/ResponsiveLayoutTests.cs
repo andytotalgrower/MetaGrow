@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace MetaGrow.Web.Tests;
 
 public class ResponsiveLayoutTests
@@ -30,8 +32,16 @@ public class ResponsiveLayoutTests
             "Layout",
             "MainLayout.razor"));
 
-        Assert.Contains("@AddDrawerStateToUrl(\"/Account/Manage\")", layout);
-        Assert.Contains("@auth.User.Identity?.Name</NavLink>", layout);
+        // The account shortcut is intentionally an icon. Its destination and accessible name
+        // must stay on that same link, rather than relying on a visible user-name label.
+        var accountLink = Regex.Match(layout,
+            """<NavLink\s+href="@AddDrawerStateToUrl\("/Account/Manage"\)"(?<attributes>[^>]*)>(?<content>.*?)</NavLink>""",
+            RegexOptions.Singleline);
+        Assert.True(accountLink.Success, "The account-management shortcut is missing.");
+        Assert.Contains("aria-label=\"My account\"", accountLink.Groups["attributes"].Value);
+        Assert.Contains("title=\"My account\"", accountLink.Groups["attributes"].Value);
+        Assert.Contains("icon icon-user", accountLink.Groups["content"].Value);
+        Assert.Contains("aria-hidden=\"true\"", accountLink.Groups["content"].Value);
     }
 
     [Fact]

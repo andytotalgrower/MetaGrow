@@ -22,6 +22,10 @@
 .icon-share {
     --icon-mask-image: url("/images/share.svg");
 }
+/* One shared AI glyph keeps generation and connection controls consistent across the application. */
+.icon-ai {
+    --icon-mask-image: url("/images/ai-sparkles.svg");
+}
 .icon-demos {
     --icon-mask-image: url("/images/demos.svg");
 }

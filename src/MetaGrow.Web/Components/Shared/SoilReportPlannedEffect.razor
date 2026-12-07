@@ -1,0 +1,121 @@
+@using MetaGrow.Shared.Models
+@using MetaGrow.Web.Models
+@using MetaGrow.Web.Services
+
+@if (_rows.Count > 0)
+{
+    @* This sits outside the fitted rate table: extra information must never shrink the reviewed rates. *@
+    <section class="planned-effects" aria-label="Planned effect of reviewed recommendations">
+        <div class="effect-heading">
+            <h3>Planned effect</h3>
+            <div class="effect-legend" aria-label="Planned effect colour key">
+                <span class="effect-key effect-under">↓ Shortfall</span>
+                <span class="effect-key effect-met">Supplied / in range</span>
+                <span class="effect-key effect-over">+ Above requirement</span>
+                <span class="effect-key effect-unavailable">? Check data</span>
+                <span class="effect-key effect-direction">Intended direction</span>
+            </div>
+        </div>
+        <p class="effect-note">Calculated shortfall supplied by the reviewed rates. Blank cells: no application, supplied or in range. Planned contributions, not a prediction of the next soil test.@if (!PrintLayout) { <text> Select a cell for details.</text> }</p>
+        <div class="effect-scroll" role="region" aria-label="Planned nutrient contributions by block" tabindex="0">
+            <table class="planned-effects-table" style="@TableStyle">
+                <colgroup><col style="width:38mm" />@foreach (var block in _blocks) { <col style="@ColumnStyle(block)" /> }</colgroup>
+                @* Retain accessible column names when the aligned recommendation table already shows them. *@
+                <thead class="@(!ShowBlockHeadings ? "effect-headings-hidden" : null)"><tr>
+                    <th scope="col">Nutrient / effect</th>
+                    @foreach (var block in _blocks) { <th scope="col" class="effect-block-heading"><span>@block.Name</span></th> }
+                </tr></thead>
+                <tbody>
+                    @foreach (var row in _rows)
+                    {
+                        <tr>
+                            <th scope="row">@row.Label</th>
+                            @foreach (var cell in row.Cells)
+                            {
+                                <td class="@CellClass(cell)" title="@cell.Detail">
+                                    <div class="effect-cell-content">
+                                    @if (PrintLayout)
+                                    {
+                                        @Reading(cell)
+                                    }
+                                    else
+                                    {
+                                        <DxButton CssClass="planned-value-button" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Text"
+                                                  aria-label="@cell.Detail" aria-expanded="@(IsSelected(row, cell).ToString().ToLowerInvariant())" title="@cell.Detail" Click="@(() => Select(row, cell))">
+                                            @Reading(cell)
+                                        </DxButton>
+                                    }
+                                    </div>
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (!PrintLayout && SelectedCell is { } selected)
+        {
+            <aside class="effect-detail" role="status" aria-live="polite">
+                <p>@selected.Detail</p>
+                <DxButton IconCssClass="oi oi-x" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Text"
+                          aria-label="Close planned effect details" title="Close details" Click="ClearSelection" />
+            </aside>
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public SoilReportDocument Document { get; set; } = default!;
+    [Parameter, EditorRequired] public SoilReportBlock[] Blocks { get; set; } = [];
+    [Parameter] public bool PrintLayout { get; set; }
+    [Parameter] public bool ShowBlockHeadings { get; set; } = true;
+    private SoilReportBlock[] _blocks = [];
+    private IReadOnlyList<SoilReportPlannedEffectRow> _rows = [];
+    private string? _selectedKey;
+    private int? _selectedLabSoilId;
+
+    private SoilReportPlannedEffectCell? SelectedCell => _rows.FirstOrDefault(row => row.Key == _selectedKey)?.Cells
+        .FirstOrDefault(cell => cell.LabSoilId == _selectedLabSoilId);
+    private double FontSize => PrintLayout ? SoilReportPrintLayout._amountPrintFontSize : SoilReportPrintLayout._amountScreenFontSize;
+    // Reuse the amount table's column budget so each effect remains directly beneath its own block.
+    private string TableStyle => FormattableString.Invariant($"--effect-table-width:{SoilReportPrintLayout._labelWidth + _blocks.Sum(block => ColumnWidth(block)):0.###}mm");
+    private double ColumnWidth(SoilReportBlock block) => SoilReportPrintLayout.ColumnWidth(Document, block, SoilReportSection.BalanceRecommendations, FontSize);
+    private string ColumnStyle(SoilReportBlock block) => FormattableString.Invariant($"width:{ColumnWidth(block):0.###}mm");
+
+    protected override void OnParametersSet()
+    {
+        // Rebuild from the saved/reviewed document after Apply or Save, never from unaccepted grouping rows.
+        // Filtering headings and cells together also protects standalone callers from column misalignment.
+        _blocks = Blocks.Where(block => !block.Excluded).ToArray();
+        _rows = SoilReportPlannedEffects.Build(Document, _blocks);
+        if (SelectedCell is null) ClearSelection();
+    }
+
+    private bool IsSelected(SoilReportPlannedEffectRow row, SoilReportPlannedEffectCell cell) => _selectedKey == row.Key && _selectedLabSoilId == cell.LabSoilId;
+    private void Select(SoilReportPlannedEffectRow row, SoilReportPlannedEffectCell cell)
+    {
+        if (IsSelected(row, cell)) { ClearSelection(); return; }
+        _selectedKey = row.Key; _selectedLabSoilId = cell.LabSoilId;
+    }
+    private void ClearSelection() { _selectedKey = null; _selectedLabSoilId = null; }
+    private static string CellClass(SoilReportPlannedEffectCell cell) => "effect-cell effect-" + cell.Status.ToString().ToLowerInvariant();
+    private static string Symbol(SoilReportPlannedEffectCell cell) => cell.Status switch
+    {
+        SoilReportPlannedEffectStatus.Under => "↓", SoilReportPlannedEffectStatus.Met or SoilReportPlannedEffectStatus.WithinRange or SoilReportPlannedEffectStatus.NoApplication => "",
+        SoilReportPlannedEffectStatus.Over => "+", SoilReportPlannedEffectStatus.Direction => "", _ => cell.Text == "—" ? "" : "?"
+    };
+    // Untreated cells are also quiet, without implying that their current soil reading is satisfactory.
+    // Keep the complete accessible/clickable explanation for both kinds of blank cell.
+    // Keep the pH rise compact with an arrow; the cell tooltip and accessible label explain its intended effect.
+    private static string ReadingText(SoilReportPlannedEffectCell cell, bool compact = false) => cell.Status switch
+    {
+        SoilReportPlannedEffectStatus.Met or SoilReportPlannedEffectStatus.WithinRange or SoilReportPlannedEffectStatus.NoApplication => "",
+        SoilReportPlannedEffectStatus.Direction => cell.MeasureLabel == "pH" ? "↑" : "Na fall",
+        SoilReportPlannedEffectStatus.Unavailable when compact => cell.Text == "—" ? "—" : "?",
+        _ when compact => cell.Text switch { "Extra supplied" => "+ Extra", "Already high" => "High", "Unaddressed" => "Low", _ => cell.Text },
+        _ => cell.Text
+    };
+    private static RenderFragment Reading(SoilReportPlannedEffectCell cell) => @<span class="effect-reading">
+        <span class="effect-value">@if (Symbol(cell).Length > 0) { <span class="effect-symbol" aria-hidden="true">@Symbol(cell)</span> }<strong class="effect-label-full">@ReadingText(cell)</strong><strong class="effect-label-compact">@ReadingText(cell, true)</strong></span>
+    </span>;
+}

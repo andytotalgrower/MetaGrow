@@ -69,7 +69,8 @@
 .add-product { display:flex; align-items:center; gap:.75rem; }
 .product-selector,.block-selector { width:50%; min-width:0; }
 .add-product ::deep button { flex-shrink:0; white-space:nowrap; }
-@media(max-width:600px) {
+/* Review controls follow the available page width; dedicated print rules remain below. */
+@container page-content (max-width:600px) {
     .rate-grid { grid-template-columns:1fr; }
     .soil-report-workspace { padding:.3rem; }
     .tools { padding:.6rem; gap:.5rem; }

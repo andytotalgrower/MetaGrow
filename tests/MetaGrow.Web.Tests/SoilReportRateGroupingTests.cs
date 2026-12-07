@@ -62,10 +62,11 @@ public sealed class SoilReportRateGroupingTests
         var html = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<SoilReportView>(
             ParameterView.FromDictionary(new Dictionary<string, object?> { ["Document"] = document, ["CanEditRecommendations"] = true,
                 ["CanGroupRecommendations"] = true, ["RateGroupingBatch"] = Batch() }))).ToHtmlString());
-        Assert.Contains("AI Rate Grouping", html); Assert.Contains("Edit recommendations", html);
+        Assert.Contains("Group Rates", html); Assert.Contains(">Edit<", html);
+        Assert.Contains("icon-ai", html);
         Assert.Contains("Lime (AI)", html);
         var printed = html[html.IndexOf("class=\"printed-report\"", StringComparison.Ordinal)..];
-        Assert.DoesNotContain("AI Rate Grouping", printed); Assert.DoesNotContain("Lime (AI)", printed); Assert.DoesNotContain("Apply AI rates", printed);
+        Assert.DoesNotContain("Group Rates", printed); Assert.DoesNotContain("Lime (AI)", printed); Assert.DoesNotContain("Apply AI rates", printed);
         Assert.Equal(1000, document.Blocks[0].Recommendations[0].Rate);
     }
 

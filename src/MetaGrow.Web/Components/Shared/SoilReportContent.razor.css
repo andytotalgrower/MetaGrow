@@ -29,6 +29,16 @@ td small,th small { display:block; font-size:.66rem; font-weight:400; margin-top
 .results-scroll { max-width:100%; overflow-x:auto; }
 /* Scrollable regions stay keyboard accessible without drawing a border around the whole table. */
 .results-scroll:focus { outline:none; }
+/* Reserve the three rule labels, then let narrow screens scroll the block columns together. */
+.sugar-inputs { font-size:var(--report-data-font-size); font-variant-numeric:tabular-nums; }
+.sugar-inputs caption { caption-side:top; text-align:left; color:inherit; }
+.sugar-inputs .sugar-input-headings th { background:var(--mg-surface-muted); vertical-align:bottom; }
+.sugar-inputs th:first-child { width:23mm; }
+.sugar-input-headings th:nth-child(2) { width:18mm; }
+.sugar-input-headings th:nth-child(3) { width:25mm; }
+@media screen { .sugar-inputs { min-width:calc(66mm + var(--sugar-block-count) * 11mm); } }
+/* Keep each printed group of rates with the block names that identify it. */
+@media print { .sugar-inputs tbody { break-inside:avoid; } }
 /* Contain saved-content margins so its measured height is independent of a following AI review preview. */
 .recommendation-fit-content { display:flow-root; }
 .results { min-width:680px; }

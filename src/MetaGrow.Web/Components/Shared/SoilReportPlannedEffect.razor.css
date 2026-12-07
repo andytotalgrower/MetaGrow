@@ -1,0 +1,63 @@
+/* Match the recommendations' table typography and spacing; the parent sheet supplies fitted row padding. */
+.planned-effects { margin:.75rem 0 .2rem; color:var(--mg-text); font-size:var(--report-data-font-size,.7rem); line-height:1.3; }
+.effect-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.25rem .65rem; }
+.effect-heading h3 { margin:0; font-size:.85rem; line-height:1.3; }
+.effect-legend { display:flex; flex-wrap:wrap; gap:.3rem; font-size:.66rem; }
+.effect-key { padding:.1rem .3rem; border-radius:3px; }
+.effect-note { margin:.25rem 0 .4rem; color:var(--mg-muted); font-size:.68rem; line-height:1.3; }
+.effect-scroll { max-width:100%; overflow-x:auto; }
+.effect-scroll:focus-visible { outline:2px solid var(--mg-link); outline-offset:2px; }
+.planned-effects-table { width:100%; min-width:var(--effect-table-width); table-layout:fixed; border-collapse:collapse; margin:0; font-size:inherit; line-height:1.1; font-variant-numeric:tabular-nums; }
+.planned-effects-table th,.planned-effects-table td { border-bottom:1px solid var(--mg-border); padding:var(--report-row-padding,.5px) 1mm; text-align:right; vertical-align:middle; overflow-wrap:anywhere; }
+.planned-effects-table tbody th { text-align:left; font-weight:700; }
+.planned-effects-table tbody tr:nth-child(even) { background:var(--mg-surface-muted); }
+.planned-effects-table thead th { background:var(--mg-surface-muted); padding:.6rem 1mm; text-align:right; vertical-align:middle; font-weight:700; }
+.planned-effects-table th.effect-block-heading { padding:4px 1mm; vertical-align:bottom; }
+.planned-effects-table thead th:first-child { text-align:left; }
+/* Match the vertical block names in the recommendation table on screen and paper. */
+.effect-block-heading > span { display:block; width:fit-content; margin-left:auto; writing-mode:vertical-rl; transform:rotate(180deg); max-height:96px; text-align:left; line-height:1.15; }
+.effect-headings-hidden { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.effect-cell { text-align:right; }
+/* Local container sizing keeps a dense block matrix compact even on a wide desktop or printed page. */
+.effect-cell-content { container:planned-effect-cell / inline-size; }
+/* Shortfalls deliberately use the stronger report red; excess remains an amber review cue. */
+.effect-under { background:var(--mg-report-low-surface,var(--mg-danger-surface)); color:var(--mg-report-low-text,var(--mg-danger-text)); }
+.effect-met,.effect-withinrange { background:var(--mg-success-surface); color:var(--mg-success-text); }
+/* Transparent untreated cells reveal the same alternating neutral row colour as the table above. */
+.effect-noapplication { background:transparent; color:var(--mg-muted); }
+.effect-over { background:var(--mg-warning-surface); color:var(--mg-warning-text); }
+.effect-direction { background:var(--mg-info-surface,var(--mg-surface-muted)); color:var(--mg-info-text,var(--mg-text)); }
+.effect-unavailable { background:var(--mg-surface-muted); color:var(--mg-muted); }
+.effect-reading { display:block; width:100%; min-width:0; }
+/* Blank satisfactory cells retain a readable click/focus target without adding a visible tick. */
+.effect-value { display:flex; align-items:center; justify-content:flex-end; gap:.15rem; flex-wrap:wrap; min-height:1lh; }
+.effect-value strong { font-weight:400; overflow-wrap:anywhere; }
+.effect-symbol { font-size:.9em; line-height:1; }
+.effect-label-compact { display:none; }
+@container planned-effect-cell (max-width:60px) {
+    .effect-label-full,.effect-symbol { display:none; }
+    .effect-label-compact { display:inline; }
+    .effect-value { gap:0; flex-wrap:nowrap; }
+}
+/* DevExpress provides keyboard/button semantics; the status cell supplies its colour and sizing. */
+.planned-effects ::deep .planned-value-button { display:flex; width:100%; min-width:0; min-height:0; padding:0; margin:0; border:0; border-radius:2px; background:transparent; color:inherit; font:inherit; line-height:inherit; white-space:normal; box-shadow:none; }
+.planned-effects ::deep .planned-value-button:hover { background:color-mix(in srgb,currentColor 9%,transparent); color:inherit; }
+.planned-effects ::deep .planned-value-button:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.effect-detail { display:flex; justify-content:space-between; align-items:start; gap:.5rem; padding:.45rem .6rem; margin-top:.35rem; border:1px solid var(--mg-border); border-radius:4px; background:var(--mg-surface-muted); font-size:.73rem; }
+.effect-detail p { margin:0; }
+@media print {
+    /* Match the pagination service's fixed compact-row allowance and keep colour on exported reports. */
+    .planned-effects { margin:3mm 0 0; font-size:7pt; break-inside:avoid; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+    .effect-heading h3 { font-size:8pt; }
+    .effect-legend { font-size:6pt; gap:1mm; }
+    .effect-key { padding:.3mm .7mm; }
+    .effect-note { margin:1mm 0 1.5mm; font-size:6.5pt; }
+    .effect-scroll { overflow:visible; }
+    .planned-effects-table { min-width:0; line-height:1.4; }
+    .planned-effects-table th,.planned-effects-table td { padding:2mm 1mm; }
+    .planned-effects-table thead th { padding:2mm 1mm; vertical-align:top; }
+    .planned-effects-table th.effect-block-heading { padding:2mm 1mm; }
+    .effect-block-heading > span { max-height:42mm; }
+    .planned-effects-table tr { break-inside:avoid; }
+    .effect-value { gap:.35mm; }
+}

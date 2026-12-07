@@ -349,7 +349,7 @@
         catch (Exception error)
         {
             // Report viewing remains available if AI is unavailable. The explicit suggestion button can retry.
-            _automaticActionError = $"Key actions could not be filled automatically: {error.Message} Use AI Suggestions to retry.";
+            _automaticActionError = $"Key actions could not be filled automatically: {error.Message} Use Suggestions to retry.";
             _toasts.ShowToast(new ToastOptions { ProviderName = "SoilReportMessages", Title = "Key action draft unavailable", Text = _automaticActionError, RenderStyle = ToastRenderStyle.Warning });
         }
         finally { _generatingKeyActions = false; }
@@ -424,7 +424,8 @@
     {
         if (_rateGroupingBatch is null) return;
         var result = await _api.ApplyRateGrouping(SurveyId, _rateGroupingBatch, selection);
-        // The API rebinds unused suggestions to this successful save so row/column review can continue safely.
+        // Replace the displayed revision so Planned effect immediately rebuilds from the saved rates.
+        // The API rebinds unused suggestions separately so pending rows cannot affect the saved projection.
         _workspace = result.Workspace; _rateGroupingBatch = result.Remaining; _previewConfirmed = false;
         await FillMissingKeyActions();
         Success("Grouped rates saved — review the report and existing key actions before peer QA");

@@ -27,6 +27,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\MetaGrow.Api\MetaGrow.Api.csproj" />
+    <!-- Test the offline exporter without starting the application or contacting any production service. -->
+    <ProjectReference Include="..\..\tools\MetaGrow.HistoricalRecommendations\MetaGrow.HistoricalRecommendations.csproj" />
   </ItemGroup>
 
 </Project>

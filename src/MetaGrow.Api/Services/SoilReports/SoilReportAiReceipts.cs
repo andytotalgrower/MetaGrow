@@ -79,7 +79,7 @@ public sealed class SoilReportAiReceipts(IDataProtectionProvider _protection)
             action.AiSource = trusted;
         }
         // Summary-first generations retain their ordering rule; historical v1/manual reports remain compatible.
-        if (reviewed.Actions.Any(action => action.AiSource?.PromptVersion is "soil-key-actions-v2" or "soil-key-actions-v3")
+        if (reviewed.Actions.Any(action => action.AiSource?.PromptVersion is "soil-key-actions-v2" or "soil-key-actions-v3" or "soil-key-actions-v4" or "soil-key-actions-v5")
             && !reviewed.Actions[0].Title.Trim().Equals("Summary", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("AI-assisted key actions must begin with a Summary. Keep or add the Summary as the first action before saving.");
     }

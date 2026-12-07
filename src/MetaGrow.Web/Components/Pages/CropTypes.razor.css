@@ -27,7 +27,8 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .duplicate-review h3 { font-size: 1.15rem; }
 .duplicate-review li { margin-bottom: .75rem; }
 .duplicate-review ::deep .dxbl-btn, .delete-confirm ::deep .dxbl-btn { margin: .25rem; }
-@media (max-width: 720px) {
+/* Stack the editor when the navigation drawer leaves a narrow page workspace. */
+@container page-content (max-width: 720px) {
     .crop-workspace { grid-template-columns: 1fr; }
     .crop-browser { max-height: 30dvh; }
     .crop-editor { position: static; max-height: none; overflow-y: visible; scrollbar-gutter: auto; }

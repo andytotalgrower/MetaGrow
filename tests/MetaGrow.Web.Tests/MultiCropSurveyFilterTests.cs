@@ -85,11 +85,12 @@ public sealed class MultiCropSurveyFilterTests
     }
 
     [Fact]
-    public void FilterPreferences_DefaultToPreviousTwoMonths_WithOtherFiltersCleared()
+    public void FilterPreferences_DefaultToPreviousThreeMonths_WithOtherFiltersCleared()
     {
         var filters = MultiCropSurveyFilterPreferences.CreateDefault(new DateTime(2026, 8, 11, 14, 30, 0));
 
-        Assert.Equal(new DateTime(2026, 6, 11), filters.StartDate);
+        // Keep the MultiCrop, Banana and Sample survey default search periods consistent.
+        Assert.Equal(new DateTime(2026, 5, 11), filters.StartDate);
         Assert.Equal(new DateTime(2026, 8, 11), filters.EndDate);
         Assert.Null(filters.PropertySearch);
         Assert.Null(filters.ApplicationId);

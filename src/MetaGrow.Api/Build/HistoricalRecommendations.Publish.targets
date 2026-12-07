@@ -1,0 +1,106 @@
+<Project>
+  <!-- The database stays outside git, but a release must contain the locally provisioned compact library.
+       Check before copying OR cleaning a previous publish so a missing source cannot erase a good release. -->
+  <Target Name="_ValidateHistoricalRecommendationsPublishSource"
+          BeforeTargets="PrepareForPublish;ComputeFilesToPublish;_DeletePublishIntermediateOutputPath;_DeleteDestinationFilesIfSpecified">
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)/App_Data/References/SoilRecommendations.sqlite')"
+           Text="The compact historical recommendation database is missing. Rebuild App_Data/References/SoilRecommendations.sqlite using docs/ai-runbooks/rebuild-historical-recommendations.md before publishing MetaGrow.Api. Keep the database excluded from git." />
+  </Target>
+
+  <!-- Use a small portable task instead of shell commands. Only the exact database under a configured
+       publish directory can change attributes; the source database and unrelated files remain untouched. -->
+  <UsingTask TaskName="MetaGrowSetHistoricalRecommendationsPublishReadOnly"
+             TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <ProjectDirectory ParameterType="System.String" Required="true" />
+      <DestinationDirectory ParameterType="System.String" Required="true" />
+      <ReadOnly ParameterType="System.Boolean" Required="true" />
+      <RequireFile ParameterType="System.Boolean" Required="false" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        try
+        {
+            var sourcePath = Path.GetFullPath(Path.Combine(ProjectDirectory, "App_Data", "References", "SoilRecommendations.sqlite"));
+            // MSBuild paths may retain backslashes even when dotnet publish runs on a Unix build host.
+            var configuredDirectory = DestinationDirectory.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
+            var destinationRoot = Path.IsPathRooted(configuredDirectory)
+                ? configuredDirectory : Path.Combine(ProjectDirectory, configuredDirectory);
+            var destinationPath = Path.GetFullPath(Path.Combine(destinationRoot, "App_Data", "References", "SoilRecommendations.sqlite"));
+            var comparison = Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (string.Equals(sourcePath, destinationPath, comparison))
+            {
+                Log.LogError("The historical recommendation publish destination must differ from the source project directory.");
+                return false;
+            }
+            if (!File.Exists(destinationPath))
+            {
+                if (RequireFile)
+                {
+                    Log.LogError("The expected compact historical recommendation database was not copied to the publish output.");
+                    return false;
+                }
+            }
+            else
+            {
+                var attributes = File.GetAttributes(destinationPath);
+                var desired = ReadOnly ? attributes | FileAttributes.ReadOnly : attributes & ~FileAttributes.ReadOnly;
+                if (attributes != desired) File.SetAttributes(destinationPath, desired);
+            }
+        }
+        catch (Exception error)
+        {
+            Log.LogError("Could not update read-only protection for the historical recommendation publish copy ({0}).", error.GetType().Name);
+            return false;
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <!-- Visual Studio folder publishing first cleans a staging directory. Its previous database may be
+       read-only from the last release; prepare that exact file before SDK cleanup. -->
+  <Target Name="_PrepareHistoricalRecommendationsPublishIntermediate"
+          BeforeTargets="_DeletePublishIntermediateOutputPath"
+          DependsOnTargets="_ValidateHistoricalRecommendationsPublishSource"
+          Condition="'$(PublishIntermediateOutputPath)' != ''">
+    <MetaGrowSetHistoricalRecommendationsPublishReadOnly
+        ProjectDirectory="$(MSBuildProjectDirectory)" DestinationDirectory="$(PublishIntermediateOutputPath)" ReadOnly="false" />
+  </Target>
+
+  <!-- CLI publish and the VS staging publish use the regular SDK copy step. Clearing only this known
+       destination permits replacement of an older read-only database without broad overwrite permissions. -->
+  <Target Name="_PrepareHistoricalRecommendationsPublishCopy"
+          BeforeTargets="_CopyResolvedFilesToPublishAlways"
+          DependsOnTargets="_ValidateHistoricalRecommendationsPublishSource"
+          Condition="'$(PublishDir)' != ''">
+    <MetaGrowSetHistoricalRecommendationsPublishReadOnly
+        ProjectDirectory="$(MSBuildProjectDirectory)" DestinationDirectory="$(PublishDir)" ReadOnly="false" />
+  </Target>
+
+  <!-- FolderProfile has a second destination and its own Delete/Copy tasks. Keep this separate from the
+       regular copy target because VS can change PublishDir to its intermediate directory during publishing. -->
+  <Target Name="_PrepareHistoricalRecommendationsFolderPublish"
+          BeforeTargets="_DeleteDestinationFilesIfSpecified"
+          DependsOnTargets="_ValidateHistoricalRecommendationsPublishSource"
+          Condition="'$(PublishUrl)' != ''">
+    <MetaGrowSetHistoricalRecommendationsPublishReadOnly
+        ProjectDirectory="$(MSBuildProjectDirectory)" DestinationDirectory="$(PublishUrl)" ReadOnly="false" />
+  </Target>
+
+  <Target Name="_ProtectHistoricalRecommendationsPublishCopy"
+          AfterTargets="Publish"
+          Condition="'$(IsPublishable)' != 'false' And '$(PublishDir)' != ''">
+    <MetaGrowSetHistoricalRecommendationsPublishReadOnly
+        ProjectDirectory="$(MSBuildProjectDirectory)" DestinationDirectory="$(PublishDir)" ReadOnly="true" RequireFile="true" />
+  </Target>
+
+  <Target Name="_ProtectHistoricalRecommendationsFolderPublish"
+          AfterTargets="FileSystemPublish"
+          Condition="'$(PublishUrl)' != ''">
+    <MetaGrowSetHistoricalRecommendationsPublishReadOnly
+        ProjectDirectory="$(MSBuildProjectDirectory)" DestinationDirectory="$(PublishUrl)" ReadOnly="true" RequireFile="true" />
+  </Target>
+</Project>

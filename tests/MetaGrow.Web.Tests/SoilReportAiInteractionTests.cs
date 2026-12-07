@@ -72,6 +72,7 @@ public sealed class SoilReportAiInteractionTests
             release.SetResult(new(HttpStatusCode.OK) { Content = JsonContent.Create(new SoilReportAiActionBatch
             {
                 RevisionId = draft.ExpectedRevisionId, Version = 4, Receipt = "synthetic-receipt",
+                HistoricalContextNote = "Used comparable historical recommendations alongside the current report.",
                 Actions = [new() { Title = "Summary", Text = "Constructive summary", AiSource = new() { SuggestionId = Guid.NewGuid() } },
                     new() { Title = "Lime (Ca/pH)", Text = "Suggested lime wording", AiSource = new() { SuggestionId = Guid.NewGuid() } }]
             }) });
@@ -84,6 +85,7 @@ public sealed class SoilReportAiInteractionTests
         {
             Assert.Contains("Accept all", html); Assert.Contains("Already covered", html);
             Assert.Contains("Existing wording kept", html); Assert.DoesNotContain("Preparing suggestions", html);
+            Assert.Contains("Used comparable historical recommendations", html);
         }
         Assert.Equal("Keep the agronomist's wording", Assert.Single(draft.Actions).Text);
     }

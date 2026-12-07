@@ -104,11 +104,59 @@ public class MultiCropSetupTests
     }
 
     [Fact]
-    public void SetupAndAdministrationAllowBothRolesWhileCropMaintenanceStaysAdminOnly()
+    public void SetupRequiresManagementRolesWhileAdministrationAllowsAuthenticatedPersonalPreferences()
     {
-        foreach (var type in new[] { typeof(MultiCropSetup), typeof(Admin) })
-            Assert.Equal(new[] { MetaGrowRoles.Admin, MetaGrowRoles.AgricultureManager }, type.GetCustomAttributes<AuthorizeAttribute>().Single(a => a.Roles is not null).Roles!.Split(','));
+        Assert.Equal(new[] { MetaGrowRoles.Admin, MetaGrowRoles.AgricultureManager },
+            typeof(MultiCropSetup).GetCustomAttributes<AuthorizeAttribute>().Single(a => a.Roles is not null).Roles!.Split(','));
         Assert.Equal(MetaGrowRoles.Admin, typeof(CropTypes).GetCustomAttributes<AuthorizeAttribute>().Single(a => a.Roles is not null).Roles);
+        // The landing page contains personal settings for every signed-in user. Management
+        // sections have their own role gates, exercised by the rendered-role checks below.
+        var landingPage = typeof(Admin).GetCustomAttributes<AuthorizeAttribute>().ToArray();
+        Assert.NotEmpty(landingPage);
+        // A shared import and the page can both require authentication; neither should turn
+        // personal preferences into a management-only page.
+        Assert.All(landingPage, authorization => { Assert.Null(authorization.Roles); Assert.Null(authorization.Policy); });
+    }
+
+    [Theory]
+    [InlineData(null, false, false)]
+    [InlineData(MetaGrowRoles.AgricultureManager, true, false)]
+    [InlineData(MetaGrowRoles.Admin, true, true)]
+    public async Task AdministrationRendersPersonalPreferencesForEveryoneAndManagementOnlyForPermittedRoles(
+        string? role, bool managementVisible, bool adminOnlyVisible)
+    {
+        var collection = new ServiceCollection().AddLogging();
+        collection.AddAuthorizationCore();
+        collection.AddDevExpressBlazor();
+        collection.AddSingleton<IJSRuntime, StaticJs>();
+        collection.AddSingleton<NavigationManager, TestNavigation>();
+        collection.AddSingleton<IReportPreferenceApiClient, LocalPreferences>();
+        await using var services = collection.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, "test-user")], "Test");
+        if (role is not null) identity.AddClaim(new Claim(ClaimTypes.Role, role));
+        var authentication = Task.FromResult(new AuthenticationState(new ClaimsPrincipal(identity)));
+        // Supply authentication and preference data in memory; this is a UI permission check,
+        // so it must never resolve a real account or contact the API.
+        RenderFragment content = builder => { builder.OpenComponent<Admin>(0); builder.CloseComponent(); };
+        var html = await renderer.Dispatcher.InvokeAsync(async () =>
+            (await renderer.RenderComponentAsync<CascadingValue<Task<AuthenticationState>>>(ParameterView.FromDictionary(new Dictionary<string, object?>
+            {
+                ["Value"] = authentication, ["ChildContent"] = content
+            }))).ToHtmlString());
+
+        Assert.Contains("Your report branding", html);
+        Assert.Equal(managementVisible, html.Contains("Survey configuration", StringComparison.Ordinal));
+        Assert.Equal(managementVisible, html.Contains("/admin/multicrop-setup", StringComparison.Ordinal));
+        Assert.Equal(managementVisible, html.Contains("/admin/action-lists", StringComparison.Ordinal));
+        Assert.Equal(adminOnlyVisible, html.Contains("/admin/crop-types", StringComparison.Ordinal));
+        Assert.Equal(adminOnlyVisible, html.Contains("/farms/report-groups", StringComparison.Ordinal));
+    }
+
+    private sealed class LocalPreferences : IReportPreferenceApiClient
+    {
+        public Task<string> GetAsync() => Task.FromResult(ReportBranding.MetagenKey);
+        public Task SaveAsync(string brandKey) => throw new InvalidOperationException("Rendering must not save a preference.");
     }
 
     [Fact]

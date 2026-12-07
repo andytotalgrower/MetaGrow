@@ -48,7 +48,7 @@ public sealed class SoilReportAiController(SoilReportService _reports, SoilRepor
     {
         var token = Request.Headers.Authorization.ToString().Replace("Bearer ", "", StringComparison.OrdinalIgnoreCase);
         var document = await _reports.PrepareAiDraft(surveyId, edit, token, cancellationToken);
-        var batch = await _suggestions.Generate(document, edit.ExpectedVersion, cancellationToken);
+        var batch = await _suggestions.Generate(document, edit.ExpectedVersion, token, cancellationToken);
         // A second editor, workflow transition or fresh lab import can arrive while the provider is responding.
         await _reports.PrepareAiDraft(surveyId, edit, token, cancellationToken);
         var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;

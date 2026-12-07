@@ -5,6 +5,8 @@
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.14" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.14" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.14" />
+    <!-- The historical corpus is queried through a strictly read-only SQLite connection, independently of application storage. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.14">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -18,11 +20,19 @@
     <ProjectReference Include="..\..\..\Metagen.Shared\Metagen.Shared.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Publish only the compact runtime library; source archives and replacement files stay local and git-ignored. -->
+    <None Update="App_Data\References\SoilRecommendations.sqlite" CopyToOutputDirectory="Never" CopyToPublishDirectory="Always" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>aspnet-MetaGrow-Api-development</UserSecretsId>
   </PropertyGroup>
+
+  <!-- Preserve read-only output while allowing a later publish to replace an older library. -->
+  <Import Project="Build\HistoricalRecommendations.Publish.targets" />
 
 </Project>

@@ -21,17 +21,23 @@ public sealed partial class SoilReportCalculator
             if (nitricRule)
             {
                 var nitric = targets.FirstOrDefault(target => target.Rule.ObjectName == "NitricPotassiumMeq");
-                var rate = nitric is null || nitric.Actual >= 1 ? 0 : nitric.Actual >= .8 ? 40 : nitric.Actual >= .6 ? 60 : 80;
-                // Preserve the legacy area multiplication here pending agronomic review. Area is never used for history averages.
-                var matchingBlocks = source.Survey.Blocks.Where(item => item.BlockId == block.BlockId
-                    && string.Equals(item.BlockName, block.Name, StringComparison.OrdinalIgnoreCase)).ToList();
-                var area = matchingBlocks.Count == 1 ? matchingBlocks[0].Size : 0;
-                if (rate > 0 && area <= 0) throw new InvalidOperationException($"{block.Name}: the legacy sugar potassium rule requires a valid block area. Confirm the area before calculating this recommendation.");
-                amount = rate * area;
-                Trace(document.Trace, sample.LabSoilId, "sugar-nitric-potassium", group.Key,
-                    "Legacy report multiplies the nitric-potassium band rate by hectares before displaying kg/ha; retained for parity and flagged for review.", amount,
-                    ("nitricPotassiumMeq", nitric?.Actual ?? 0), ("bandRate", rate), ("hectares", area));
-                document.Warnings.Add($"{block.Name}: legacy sugar potassium calculation uses block hectares. Verify the rate before QA.");
+                var nitricValue = block.Values.GetValueOrDefault("NitricPotassiumMeq")?.Value;
+                // CalculateTarget retains a legacy zero default for absent results. That default must
+                // never select the highest sugar potassium band or look like a verified zero demand.
+                if (nitric is null || !nitricValue.HasValue || !double.IsFinite(nitricValue.Value) || nitricValue.Value < 0)
+                {
+                    Trace(document.Trace, sample.LabSoilId, "sugar-nitric-potassium-unavailable", group.Key,
+                        "A configured nitric-potassium target and a valid measured or derived result are required before selecting a sugar potassium rate.", null);
+                    document.Warnings.Add($"{block.Name}: sugar potassium recommendations need a configured nitric-potassium target and a valid nitric-potassium result. No potassium rate has been calculated.");
+                    continue;
+                }
+                var rate = nitricValue.Value >= 1 ? 0 : nitricValue.Value >= .8 ? 40 : nitricValue.Value >= .6 ? 60 : 80;
+                // The established band is already kg/ha. Multiplying it by hectares would produce
+                // a block total while the report and overrides still describe an application rate.
+                amount = rate;
+                Trace(document.Trace, sample.LabSoilId, "sugar-nitric-potassium-per-hectare", group.Key,
+                    "Use the nitric-potassium band directly as kg/ha, independent of block area. Apply regional product limits separately.", amount,
+                    ("nitricPotassiumMeq", nitricValue.Value), ("bandRate", rate));
                 if (rate > 0) AddNote(document, "nitric-potassium", "Potassium", "Where Nitric Potassium is under target, if this block is near a mill use mill ash/filter press if available to restore levels. Standard potassium programs are generally a minimum of 100 kg/ha but lower can be used in soils with very large reserves. Potassium recommendations are in addition to standard programs.", sample.LabSoilId);
             }
             else

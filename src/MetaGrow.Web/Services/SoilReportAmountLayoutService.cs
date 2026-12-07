@@ -34,6 +34,7 @@ public static class SoilReportAmountLayoutService
         {
             page.Products.AddRange(Products(page.Blocks)); page.Contributions.AddRange(Contributions(page.Blocks));
             page.Adjustments.AddRange(Adjustments(page.Blocks));
+            page.ShowPlannedEffects = SoilReportPlannedEffects.Build(document, page.Blocks).Count > 0;
         }
         return page;
     }
@@ -49,11 +50,15 @@ public static class SoilReportAmountLayoutService
         var contributions = Contributions(reportedBlocks).ToArray();
         var hasAmounts = section == SoilReportSection.RequiredAmounts ? requirements.Length > 0
             : Products(reportedBlocks).Any() || contributions.Length > 0;
+        // A reviewed zero application can leave a real shortfall. Keep its block columns readable
+        // even when there are no product rows to trigger the normal recommendation grouping.
+        var hasPlannedEffects = section == SoilReportSection.BalanceRecommendations
+            && SoilReportPlannedEffects.Build(document, reportedBlocks).Count > 0;
         var width = landscape ? _landscapeWidth : _portraitWidth;
         var height = landscape ? _landscapeHeight : _portraitHeight;
         // An empty section needs one message rather than separate empty pages for block groups.
         // Keep its adjustment notes so removed/zero-rate products retain their audit explanation.
-        var groups = hasAmounts ? SoilReportPrintLayout.Groups(document, section, width) : [reportedBlocks];
+        var groups = hasAmounts || hasPlannedEffects ? SoilReportPrintLayout.Groups(document, section, width) : [reportedBlocks];
         foreach (var blocks in groups)
         {
             // Reserve the existing brand/title, introduction, table margins and rotated block names.
@@ -108,6 +113,17 @@ public static class SoilReportAmountLayoutService
                     var text = $"{adjustment.BlockName} - {item.Product}: {item.CalculatedRate:#,##0.##} to {item.Rate:#,##0.##} kg/ha. {item.Reason}";
                     Reserve(Math.Ceiling(TextWidth(text) / width * 1.2) * 4.45 + 7);
                     page.Adjustments.Add(adjustment);
+                }
+                var plannedEffectRows = SoilReportPlannedEffects.Build(document, blocks).Count;
+                if (plannedEffectRows > 0)
+                {
+                    // Keep the compact matrix together after all final rates and adjustment reasons.
+                    // The page heading already budgets rotated block names for an effect-only
+                    // continuation; alongside the rates its duplicate names are visually hidden.
+                    // Match the recommendation table's 2 mm print padding above and below.
+                    // Twelve millimetres allow two wrapped 7 pt lines without squeezing either table.
+                    Reserve(17 + plannedEffectRows * 12);
+                    page.ShowPlannedEffects = true;
                 }
                 CompletePage();
             }

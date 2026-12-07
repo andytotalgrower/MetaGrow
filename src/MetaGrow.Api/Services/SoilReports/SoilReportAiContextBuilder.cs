@@ -9,7 +9,7 @@ namespace MetaGrow.Api.Services.SoilReports;
 /// <summary>Projects validated review data into evidence; theoretical amounts are deliberately not application rates.</summary>
 public static class SoilReportAiContextBuilder
 {
-    public static SoilReportAiContext Build(SoilReportDocument document)
+    public static SoilReportAiContext Build(SoilReportDocument document, SoilReportHistoricalContext? historical = null)
     {
         var facts = new List<SoilReportAiFact>();
         var names = new Dictionary<string, string>();
@@ -65,15 +65,19 @@ public static class SoilReportAiContextBuilder
                     + $"{Number(minimum)} to {Number(maximum)} kg/ha, equivalent to {Number(minimum / 1000)} to {Number(maximum / 1000)} t/ha. "
                     + "These are the minimum/maximum of the existing block-specific rates, not a blanket rate."));
             }
+        string RedactIdentities(string text)
+        {
+            foreach (var identity in new[] { document.PropertyName, document.Agronomist, document.AgronomistEmail, document.AgronomistPhone }
+                .Where(value => value.Length > 2).OrderByDescending(value => value.Length))
+                text = Regex.Replace(text, $@"(?<!\w){Regex.Escape(identity)}(?!\w)", "[withheld]");
+            return text;
+        }
         string Redact(string text)
         {
             foreach (var pair in names.OrderByDescending(pair => pair.Value.Length))
                 // Numerical block names must never replace an actual laboratory number in an evidence sentence.
                 if (pair.Value.Any(char.IsLetter)) text = Regex.Replace(text, $@"(?<!\w){Regex.Escape(pair.Value)}(?!\w)", _ => pair.Key);
-            foreach (var identity in new[] { document.PropertyName, document.Agronomist, document.AgronomistEmail, document.AgronomistPhone }
-                .Where(value => value.Length > 2).OrderByDescending(value => value.Length))
-                text = Regex.Replace(text, $@"(?<!\w){Regex.Escape(identity)}(?!\w)", "[withheld]");
-            return text;
+            return RedactIdentities(text);
         }
         facts = facts.Select(fact => fact with { Text = Redact(fact.Text) }).ToList();
         // Approved general explanations are independently labelled and included in the signed context fingerprint.
@@ -82,11 +86,21 @@ public static class SoilReportAiContextBuilder
         if (facts.Count == 0) throw new ArgumentException("There are no included report facts to summarise.");
         if (JsonSerializer.Serialize(facts).Length > 180_000)
             throw new ArgumentException("This report is too large for one AI suggestion request. Continue reviewing the report manually.");
-        return new() { Facts = facts, BlockNames = names, Hash = SoilReportCalculator.Hash(JsonSerializer.Serialize(new
+        var reportHash = SoilReportCalculator.Hash(JsonSerializer.Serialize(new
         {
             document.InputHash, document.Options.IncludeSoil, document.Options.IncludeTissue,
             Blocks = blocks.Select(block => block.LabSoilId), Facts = facts
-        })) };
+        }));
+        // Preserve the current-report fingerprint for Save validation. Optional retrieval is pinned by its own
+        // digest and signed receipt so Save never needs to re-query a changing corpus or the legacy database.
+        // Historical block names have already been removed by their own report's sanitizer. Mapping words
+        // in that report to this report's [B...] aliases would invent a current block attribution.
+        var historicalFacts = historical?.Facts.Select(fact => fact with { Text = RedactIdentities(fact.Text) }).ToList() ?? [];
+        var fits = JsonSerializer.Serialize(facts.Concat(historicalFacts)).Length <= 180_000;
+        return new() { Facts = fits ? facts.Concat(historicalFacts).ToList() : facts, BlockNames = names, Hash = reportHash,
+            HistoricalHash = fits ? historical?.Hash ?? "" : "",
+            HistoricalReferences = fits ? historical?.References ?? [] : [],
+            HistoricalNote = fits ? historical?.Note ?? "" : "Historical examples were omitted to keep this report within the request size limit." };
     }
 
     private static string Reading(string label, SoilReportValue value) =>

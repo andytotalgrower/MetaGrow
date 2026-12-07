@@ -20,11 +20,12 @@ public sealed class BananaSurveyFilterTests
     }
 
     [Fact]
-    public void FilterPreferences_DefaultToPreviousTwoMonths_WithOtherFiltersCleared()
+    public void FilterPreferences_DefaultToPreviousThreeMonths_WithOtherFiltersCleared()
     {
         var filters = BananaSurveyFilterPreferences.CreateDefault(new DateTime(2026, 8, 12, 9, 30, 0));
 
-        Assert.Equal(new DateTime(2026, 6, 12), filters.StartDate);
+        // Survey searches use the same three-month window as the Sample survey list.
+        Assert.Equal(new DateTime(2026, 5, 12), filters.StartDate);
         Assert.Equal(new DateTime(2026, 8, 12), filters.EndDate);
         Assert.Null(filters.PropertySearch);
         Assert.Null(filters.StatusId);
