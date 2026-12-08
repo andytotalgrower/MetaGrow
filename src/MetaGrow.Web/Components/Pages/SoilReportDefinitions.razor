@@ -11,14 +11,15 @@
 <PageTitle>Soil and tissue report definitions | MetaGrow</PageTitle>
 <DxToastProvider Name="SoilDefinitionMessages" MaxToastCount="3" HorizontalAlignment="HorizontalAlignment.Right" StickToViewport="true" Width="420px" />
 <div class="definitions-page">
-    <header class="heading">
-        <div><AdminBackLink /><h1>Soil and tissue report definitions</h1><p>Maintain the sections and measures shown on soil and tissue reports.</p></div>
+    <WorkAreaHeader Eyebrow="Administration" Title="Soil and tissue report definitions"
+                    Description="Maintain the sections and measures shown on soil and tissue reports.">
+        <AdminBackLink />
         @* Search and selection update immediately; retain a reload action only for request recovery. *@
         @if (!_busy && (_definitions is null || _error.Length > 0))
         {
             <DxButton Text="Reload definitions" RenderStyle="ButtonRenderStyle.Secondary" Click="Load" />
         }
-    </header>
+    </WorkAreaHeader>
     @if (_busy) { <AppLoadingPanel Text="Loading or saving definitions…" /> }
     @if (_definitions is null)
     {

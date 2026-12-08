@@ -10,6 +10,10 @@
 <PageTitle>Edit banana survey images | MetaGrow</PageTitle>
 
 <div class="photo-manager-page">
+    <WorkAreaHeader Eyebrow="@($"Banana survey {SurveyId}")" Title="Edit Survey Images"
+                    Description="@(_report is null ? null : $"{_report.PropertyName} · {_report.SurveyDate:dd MMMM yyyy}")">
+        <DxButton Text="Back to report" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToReport" />
+    </WorkAreaHeader>
     @if (_loading)
     {
         <AppLoadingPanel Text="Loading survey images..." />
@@ -17,25 +21,14 @@
     else if (_report is null || _editor is null)
     {
         <div class="photo-message error">@_message</div>
-        <DxButton Text="Back to report" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToReport" />
     }
     else if (_report.StatusId == MultiCropSurveyStatus.Complete || _editor.Survey.StatusId == MultiCropSurveyStatus.Complete)
     {
         @* A bookmarked photo editor must respect the same completed status as the report toolbar. *@
         <p role="status">Photos are read-only because this survey is complete.</p>
-        <DxButton Text="View report" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToReport" />
     }
     else
     {
-        <header class="photo-manager-header">
-            <div>
-                <span class="photo-kicker">Banana survey @SurveyId</span>
-                <h1>Edit Survey Images</h1>
-                <p>@_report.PropertyName · @_report.SurveyDate.ToString("dd MMMM yyyy")</p>
-            </div>
-            <DxButton Text="Back to report" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToReport" />
-        </header>
-
         @if (!string.IsNullOrWhiteSpace(_message))
         {
             <div class="photo-message @(_saved ? "success" : "error")">@_message</div>

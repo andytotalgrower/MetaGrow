@@ -12,6 +12,13 @@
 <PageTitle>Edit multi-crop survey @SurveyId | MetaGrow</PageTitle>
 
 <div class="survey-editor-page">
+    <WorkAreaHeader Eyebrow="@($"Multi-crop survey {SurveyId}")" Title="@(_editor?.Survey.PropertyName ?? "Edit multi-crop survey")"
+                    Description="@(_editor is null ? null : $"{_editor.Survey.ApplicationName} · {_editor.Survey.CropTypeName} · {_editor.Survey.SurveyDate:dd MMMM yyyy}")">
+        @if (_editor is not null)
+        {
+            <span class="status-pill @StatusClass(_editor.Survey.StatusId)">@_editor.StatusName</span>
+        }
+    </WorkAreaHeader>
     @if (_loading)
     {
         <AppLoadingPanel Text="Loading survey editor..." />
@@ -45,15 +52,6 @@
             <DxButton IconCssClass="icon icon-save" title="Save changes" aria-label="Save changes"
                       RenderStyle="ButtonRenderStyle.Primary" Enabled="@(!_busy)" Click="SaveAsync" />
         </div>
-
-        <header class="editor-hero">
-            <div>
-                <span class="editor-kicker">Multi-crop survey @SurveyId</span>
-                <h1>@_editor.Survey.PropertyName</h1>
-                <p>@_editor.Survey.ApplicationName · @_editor.Survey.CropTypeName · @_editor.Survey.SurveyDate.ToString("dd MMMM yyyy")</p>
-            </div>
-            <span class="status-pill @StatusClass(_editor.Survey.StatusId)">@_editor.StatusName</span>
-        </header>
 
         @if (!string.IsNullOrWhiteSpace(_message))
         {
@@ -249,16 +247,8 @@
                     <span class="editor-kicker">Report content</span>
                     <h2 id="findings-heading">Key findings</h2>
                 </div>
-                <div class="two-column-memos">
-                    <div class="field">
-                        <label for="key-findings-1">Key findings 1</label>
-                        <DxMemo Id="key-findings-1" @bind-Text="_editor.Survey.KeyFindings1" Rows="5" NullText="Primary findings and priorities" />
-                    </div>
-                    <div class="field">
-                        <label for="key-findings-2">Key findings 2</label>
-                        <DxMemo Id="key-findings-2" @bind-Text="_editor.Survey.KeyFindings2" Rows="5" NullText="Additional findings" />
-                    </div>
-                </div>
+                <SurveyBulletEditor @key="_editor" InputId="key-findings" Label="Key findings" Rows="5"
+                                    @bind-First="_editor.Survey.KeyFindings1" @bind-Second="_editor.Survey.KeyFindings2" />
             </section>
 
             <section class="editor-card full-width" aria-labelledby="observations-heading">

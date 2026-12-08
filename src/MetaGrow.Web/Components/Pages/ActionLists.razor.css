@@ -1,8 +1,8 @@
 /* Shared semantic colours follow the saved light/dark scheme. */
 .setup-page { display: flex; flex-direction: column; gap: 1.25rem; width: 100%; min-width: 0; padding-bottom: 2rem; }
-.setup-header, .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.section-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
 h1 { margin: .4rem 0; } h2 { font-size: 1.3rem; margin: .5rem 0; }
-.setup-header p, .section-heading p { margin: .25rem 0; }
+.section-heading p { margin: .25rem 0; }
 .scope-picker { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem; }
 .scope-picker > div { min-width: 0; }
 .setup-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 23rem; gap: 1.5rem; align-items: start; }

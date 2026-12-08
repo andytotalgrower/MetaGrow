@@ -1,8 +1,6 @@
 /* Shared semantic colours follow the saved light/dark scheme. */
 .duplicate-farms-page { display: flex; flex-direction: column; gap: 1rem; margin: 0 auto; max-width: 96rem; padding-bottom: 2rem; }
-.duplicate-farms-hero { align-items: center; background: linear-gradient(115deg, var(--mg-info-surface), transparent 70%); border-left: .3rem solid var(--mg-blue, #007cba); border-radius: .6rem; display: flex; gap: 1rem; justify-content: space-between; padding: 1.25rem 1.4rem; }
-.duplicate-farms-hero h1 { font-size: clamp(1.55rem, 2.5vw, 2.15rem); margin: .15rem 0; }
-.duplicate-farms-hero p { color: var(--dxds-color-content-neutral-subdued-rest); margin: 0; }
+
 .eyebrow { color: var(--mg-link); font-size: .72rem; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
 .review-note { align-items: flex-start; background: color-mix(in srgb, var(--mg-info-surface) 65%, transparent); border: 1px solid color-mix(in srgb, var(--mg-blue, #007cba) 22%, transparent); border-radius: .55rem; display: flex; gap: .75rem; padding: .8rem 1rem; }
 .review-note p { color: var(--dxds-color-content-neutral-subdued-rest); font-size: .82rem; margin: .18rem 0 0; }
@@ -88,7 +86,7 @@
 }
 
 @container page-content (max-width: 40rem) {
-    .duplicate-farms-hero, .filter-heading, .approval-heading, .approval-row { align-items: stretch; flex-direction: column; }
+    .filter-heading, .approval-heading, .approval-row { align-items: stretch; flex-direction: column; }
     .summary-strip, .filter-grid { grid-template-columns: 1fr; }
     .approval-actions { justify-content: flex-end; }
 }

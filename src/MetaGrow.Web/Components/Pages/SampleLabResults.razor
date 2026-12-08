@@ -12,10 +12,7 @@
 <PageTitle>Lab results | MetaGrow</PageTitle>
 
 <div class="lab-results-page">
-    <div class="title">
-        <div class="title-header-text">Lab results</div>
-        <div class="title-content-text">Review Soil, Tissue, Quick Soil and Sap data in one place.</div>
-    </div>
+    <WorkAreaHeader Eyebrow="Sample surveys" Title="Lab results" Description="Review Soil, Tissue, Quick Soil and Sap data in one place." />
     <SampleAreaNavigation ActivePage="results" ShowGuide="@(!SurveyId.HasValue)" />
 
     @if (SurveyId.HasValue)

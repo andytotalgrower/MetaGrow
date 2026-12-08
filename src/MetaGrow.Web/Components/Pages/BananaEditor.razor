@@ -12,6 +12,19 @@
 <PageTitle>Edit banana survey @SurveyId | MetaGrow</PageTitle>
 
 <div class="survey-editor-page">
+    <WorkAreaHeader Eyebrow="@($"Banana survey {SurveyId}")" Title="@(_editor?.Survey.PropertyName ?? "Edit banana survey")"
+                    Description="@(_editor is null ? null : $"{_editor.Survey.SurveyDate:dd MMMM yyyy} · {_editor.Survey.AgronomistName} · {_editor.LeafCount} leaf records")">
+        @if (_editor is not null)
+        {
+            <div class="hero-status">
+                <span class="status-pill @StatusClass(_editor.Survey.StatusId)">@_editor.StatusName</span>
+                @if (_editor.PhotoCount > 0)
+                {
+                    <span class="photo-count">@_editor.PhotoCount photo@(_editor.PhotoCount == 1 ? string.Empty : "s")</span>
+                }
+            </div>
+        }
+    </WorkAreaHeader>
     @if (_loading)
     {
         <AppLoadingPanel Text="Loading survey editor..." />
@@ -43,21 +56,6 @@
             <DxButton IconCssClass="icon icon-save" title="Save changes" aria-label="Save changes"
                       RenderStyle="ButtonRenderStyle.Primary" Enabled="@(!_busy)" Click="SaveAsync" />
         </div>
-
-        <header class="editor-hero">
-            <div>
-                <span class="editor-kicker">Banana survey @SurveyId</span>
-                <h1>@_editor.Survey.PropertyName</h1>
-                <p>@_editor.Survey.SurveyDate.ToString("dd MMMM yyyy") · @_editor.Survey.AgronomistName · @_editor.LeafCount leaf records</p>
-            </div>
-            <div class="hero-status">
-                <span class="status-pill @StatusClass(_editor.Survey.StatusId)">@_editor.StatusName</span>
-                @if (_editor.PhotoCount > 0)
-                {
-                    <span class="photo-count">@_editor.PhotoCount photo@(_editor.PhotoCount == 1 ? string.Empty : "s")</span>
-                }
-            </div>
-        </header>
 
         @if (!string.IsNullOrWhiteSpace(_message))
         {
@@ -193,16 +191,8 @@
                     <span class="editor-kicker">Report content</span>
                     <h2 id="banana-comments-heading">Detailed agronomist comments</h2>
                 </div>
-                <div class="two-column-memos">
-                    <div class="field">
-                        <label for="banana-comments-1">Comments 1</label>
-                        <DxMemo Id="banana-comments-1" @bind-Text="_editor.Survey.Comments1" Rows="7" NullText="Detailed observations and recommendations" />
-                    </div>
-                    <div class="field">
-                        <label for="banana-comments-2">Comments 2</label>
-                        <DxMemo Id="banana-comments-2" @bind-Text="_editor.Survey.Comments2" Rows="7" NullText="Continue comments if required" />
-                    </div>
-                </div>
+                <SurveyBulletEditor @key="_editor" InputId="banana-comments" Label="Comments" Rows="7"
+                                    @bind-First="_editor.Survey.Comments1" @bind-Second="_editor.Survey.Comments2" />
             </section>
 
             <section class="editor-card full-width" aria-labelledby="banana-actions-heading">

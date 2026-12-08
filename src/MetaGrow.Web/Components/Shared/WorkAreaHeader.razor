@@ -3,15 +3,21 @@
     <div class="heading-copy">
         <span class="mg-eyebrow">@Eyebrow</span>
         <h1>@Title</h1>
-        <p>@Description</p>
+        @if (!string.IsNullOrWhiteSpace(Description))
+        {
+            <p>@Description</p>
+        }
         <hr class="mg-keyline" />
     </div>
-    @ChildContent
+    @if (ChildContent is not null)
+    {
+        <div class="header-actions">@ChildContent</div>
+    }
 </header>
 
 @code {
     [Parameter] public string Eyebrow { get; set; } = "MetaGrow work area";
     [Parameter, EditorRequired] public string Title { get; set; } = "";
-    [Parameter, EditorRequired] public string Description { get; set; } = "";
+    [Parameter] public string? Description { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
 }

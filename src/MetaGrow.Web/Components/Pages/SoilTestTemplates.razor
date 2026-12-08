@@ -18,14 +18,14 @@
                  StickToViewport="true" DisplayTime="TimeSpan.FromSeconds(10)" Width="410px" />
 
 <div class="template-page">
-    <header class="page-heading">
-        <div><span class="eyebrow">Samples · Configuration</span><h1>Test templates</h1><p>Maintain crop targets and calculation settings for laboratory reports.</p></div>
+    <WorkAreaHeader Eyebrow="Samples · Configuration" Title="Test templates"
+                    Description="Maintain crop targets and calculation settings for laboratory reports.">
         @* Filtering is immediate; reloading is only needed to recover a failed load or uncertain save. *@
         @if (!_busy && (_options is null || _session?.NeedsReload == true))
         {
             <DxButton Text="Reload templates" RenderStyle="ButtonRenderStyle.Secondary" Click="Refresh" />
         }
-    </header>
+    </WorkAreaHeader>
     <SampleAreaNavigation ActivePage="templates" ShowGuide="false" />
     @if (_busy) { <div class="loading" role="status"><AppLoadingPanel Text="@_progress" /><span>@_progress</span></div> }
     @if (_options is null)

@@ -15,9 +15,7 @@
 @container page-content (max-width:700px) { .queue-file { grid-template-columns:1fr; } .queue-file-actions { justify-content:flex-start; } }
 .generation-toolbar { display:flex; gap:.65rem; margin-top:.35rem; }
 .generation-loading { display:flex; align-items:center; justify-content:center; gap:.75rem; min-height:12rem; }
-.generation-hero { display:flex; align-items:flex-end; justify-content:space-between; gap:1.5rem; padding:1.8rem 2rem; border-radius:1rem; color:#fff; background:linear-gradient(125deg,#173c50 0%,#1f6371 58%,#34816f 100%); box-shadow:0 .8rem 2.2rem rgba(18,56,72,.18); }
-.generation-hero h1 { margin:.25rem 0 .35rem; font-size:clamp(1.65rem,3vw,2.4rem); }
-.generation-hero p { margin:0; color:rgba(255,255,255,.84); max-width:48rem; }
+
 .generation-kicker { display:block; font-size:.76rem; font-weight:800; letter-spacing:.09em; text-transform:uppercase; }
 .hero-safety { display:flex; flex-direction:column; align-items:flex-end; gap:.15rem; text-align:right; }
 .hero-safety span { color:#c5f1dd; font-weight:800; text-transform:uppercase; letter-spacing:.07em; font-size:.72rem; }
@@ -93,7 +91,7 @@
 .generated-surveys a { display:flex; flex-direction:column; padding:.65rem .75rem; border-radius:.55rem; background:var(--dxds-color-surface-neutral-subdued-rest); font-weight:800; text-decoration:none; }
 .generated-surveys a span { font-size:.78rem; font-weight:500; color:var(--dxds-color-content-neutral-subdued-rest); }
 @container page-content (max-width:900px) {
-  .generation-hero { align-items:flex-start; flex-direction:column; }
+
   .hero-safety { align-items:flex-start; text-align:left; }
   .preview-facts { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .mapping-row { grid-template-columns:1fr; }
@@ -106,7 +104,7 @@
   .setup-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 @container page-content (max-width:620px) {
-  .generation-hero,.setup-card,.preview-card { padding:1rem; }
+  .setup-card, .preview-card { padding:1rem; }
   .setup-grid,.preview-facts { grid-template-columns:1fr; }
   .section-heading.split,.commit-bar { align-items:stretch; flex-direction:column; }
   .preview-file { align-items:flex-start; text-align:left; }

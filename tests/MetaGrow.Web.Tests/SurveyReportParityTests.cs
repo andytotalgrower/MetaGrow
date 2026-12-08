@@ -28,6 +28,38 @@ namespace MetaGrow.Web.Tests;
 public class SurveyReportParityTests
 {
     [Theory]
+    [InlineData(null, false)]
+    [InlineData("  ", false)]
+    [InlineData("Old second entry", true)]
+    public async Task Survey_notes_show_a_second_input_only_for_saved_second_field_text(string? second, bool expected)
+    {
+        var html = await RenderParameters<SurveyBulletEditor>(new()
+        {
+            ["InputId"] = "notes", ["Label"] = "Comments", ["Second"] = second
+        });
+        Assert.Contains("Put each bullet point on a new line.", html);
+        Assert.Contains("for=\"notes\"", html);
+        Assert.Equal(expected, html.Contains("for=\"notes-2\""));
+        if (expected) Assert.Contains("Old second entry", html);
+    }
+
+    [Fact]
+    public async Task Both_survey_reports_render_each_nonblank_line_in_field_order()
+    {
+        const string first = "First point\r\n\r\n- Second point";
+        const string second = "• Third point";
+        var banana = new BananaOnlineReportDto { Comments = [
+            new() { Title = "Agronomist comments", Text = first },
+            new() { Title = "Additional comments", Text = second }] };
+        var multi = new MultiCropOnlineReportDto { KeyFindings = [first, second] };
+        foreach (var html in new[] { await Render<BananaReport>(banana), await Render<MultiCropReport>(multi) })
+        {
+            var bullets = Regex.Matches(html, @"<li\b[^>]*>([^<]*point)</li>").Select(m => m.Groups[1].Value);
+            Assert.Equal(new[] { "First point", "Second point", "Third point" }, bullets);
+        }
+    }
+
+    [Theory]
     [InlineData(MultiCropSurveyStatus.Complete)]
     [InlineData(MultiCropSurveyStatus.ReadyToSend)]
     public async Task Photo_editing_follows_completion_on_both_reports_and_direct_editor_links(int status)

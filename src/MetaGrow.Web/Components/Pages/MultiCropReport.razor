@@ -20,10 +20,7 @@
     }
     else if (_report is null)
     {
-        <div class="title">
-            <h1 class="title-header-text">Multi-crop survey @SurveyId</h1>
-            <div class="title-content-text">Online report</div>
-        </div>
+        <WorkAreaHeader Eyebrow="Online report" Title="@($"Multi-crop survey {SurveyId}")" />
         <div class="alert alert-danger" role="alert">
             <strong>The report could not be loaded.</strong>
             @if (!string.IsNullOrWhiteSpace(_errorMessage))
@@ -109,19 +106,20 @@
             <div><span>Survey ID</span><strong>@_report.SurveyId</strong></div>
         </section>
 
-        @if (_report.KeyFindings.Count > 0)
+        var findingLines = _report.KeyFindings.SelectMany(ReportChartLayout.ObservationLines).ToList();
+        @if (findingLines.Count > 0)
         {
             <section class="report-panel key-findings" aria-labelledby="key-findings-title">
                 <div class="section-heading">
                     <span class="section-kicker">At a glance</span>
                     <h2 id="key-findings-title">Key findings</h2>
                 </div>
-                <ol>
-                    @foreach (var finding in _report.KeyFindings)
+                <ul>
+                    @foreach (var finding in findingLines)
                     {
                         <li>@finding</li>
                     }
-                </ol>
+                </ul>
             </section>
         }
 

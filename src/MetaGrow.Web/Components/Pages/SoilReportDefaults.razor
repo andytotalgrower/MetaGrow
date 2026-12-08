@@ -10,7 +10,10 @@
 <PageTitle>Soil report defaults | MetaGrow</PageTitle>
 <DxToastProvider Name="SoilDefaultsMessages" MaxToastCount="3" HorizontalAlignment="HorizontalAlignment.Right" StickToViewport="true" />
 <div class="defaults-page">
-    <header><AdminBackLink /><h1>Soil report defaults</h1><p>Choose the default sections for each soil template. These apply to on-screen reports and print/PDF until a user saves personal preferences.</p></header>
+    <WorkAreaHeader Eyebrow="Administration" Title="Soil report defaults"
+                    Description="Choose the default sections for each soil template. These apply to on-screen reports and print/PDF until a user saves personal preferences.">
+        <AdminBackLink />
+    </WorkAreaHeader>
     <section class="card-panel" aria-label="Template report defaults" aria-busy="@(_busy ? "true" : "false")">
         <label for="report-default-template">Soil template</label>
         <DxComboBox Id="report-default-template" Data="_templates" TData="SoilTemplateSummary" TValue="int" Value="_templateId" ValueChanged="SelectTemplate" TextFieldName="TemplateName" ValueFieldName="TemplateId" NullText="Choose a soil template" SearchMode="ListSearchMode.AutoSearch" SearchFilterCondition="ListSearchFilterCondition.Contains" Enabled="@(!_busy)" />

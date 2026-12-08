@@ -15,15 +15,11 @@
 <PageTitle>Potential duplicate farms | MetaGrow</PageTitle>
 
 <div class="duplicate-farms-page">
-    <header class="duplicate-farms-hero">
-        <div>
-            <span class="eyebrow">Farm administration</span>
-            <h1>Potential duplicate farms</h1>
-            <p>Review farm names that may have been misspelled, mistyped or entered twice.</p>
-        </div>
-        <DxButton Text="@(_isReviewer ? "Back to farm setup" : "Back to dashboard")" RenderStyle="ButtonRenderStyle.Secondary"
+    <WorkAreaHeader Eyebrow="Farm administration" Title="Potential duplicate farms"
+                    Description="Review farm names that may have been misspelled, mistyped or entered twice.">
+        <DxButton Text="@(_isReviewer ? "Back to farm setup" : "Back to dashboard")" RenderStyle="ButtonRenderStyle.Light"
                   RenderStyleMode="ButtonRenderStyleMode.Outline" Click="BackToFarmSetup" />
-    </header>
+    </WorkAreaHeader>
 
     <section class="review-note" aria-label="How duplicate detection works">
         <span class="note-icon" aria-hidden="true">i</span>

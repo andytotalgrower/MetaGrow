@@ -20,10 +20,7 @@
     }
     else if (_report is null)
     {
-        <div class="title">
-            <h1 class="title-header-text">Banana survey @SurveyId</h1>
-            <div class="title-content-text">Online report</div>
-        </div>
+        <WorkAreaHeader Eyebrow="Online report" Title="@($"Banana survey {SurveyId}")" />
         <div class="alert alert-danger" role="alert">
             <strong>The report could not be loaded.</strong>
             @if (!string.IsNullOrWhiteSpace(_errorMessage))
@@ -127,21 +124,26 @@
                     <span class="section-kicker">Agronomist notes</span>
                     <h2 id="banana-observations-title">Observations</h2>
                 </div>
-                @if (_report.Comments.Any(comment => !string.IsNullOrWhiteSpace(comment.Text)))
+                @{ var commentGroups = _report.Comments.Select(comment => new
+                    { comment.Title, Lines = ReportChartLayout.ObservationLines(comment.Text).ToList() })
+                    .Where(comment => comment.Lines.Count > 0).ToList(); }
+                @if (commentGroups.Count > 0)
                 {
-                <div class="comment-grid">
-                    @foreach (var comment in _report.Comments.Where(comment => !string.IsNullOrWhiteSpace(comment.Text)))
-                    {
-                        <article>
-                            @if (!string.Equals(comment.Title, "Agronomist comments", StringComparison.OrdinalIgnoreCase) &&
-                                 !string.Equals(comment.Title, "Observations", StringComparison.OrdinalIgnoreCase))
-                            {
-                                <h3>@comment.Title</h3>
-                            }
-                            <p>@comment.Text</p>
-                        </article>
-                    }
-                </div>
+                    <div class="comment-grid">
+                        @foreach (var comment in commentGroups)
+                        {
+                            <article>
+                                @if (!string.Equals(comment.Title, "Agronomist comments", StringComparison.OrdinalIgnoreCase) &&
+                                     !string.Equals(comment.Title, "Observations", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    <h3>@comment.Title</h3>
+                                }
+                                <ul>
+                                    @foreach (var line in comment.Lines) { <li>@line</li> }
+                                </ul>
+                            </article>
+                        }
+                    </div>
                 }
                 else
                 {

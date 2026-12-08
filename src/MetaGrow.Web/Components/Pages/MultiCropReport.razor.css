@@ -116,7 +116,7 @@
     border-left: 4px solid var(--mg-crop-green, #00654e);
 }
 
-.key-findings ol {
+.key-findings ul {
     display: grid;
     gap: 0.75rem;
     margin: 0;

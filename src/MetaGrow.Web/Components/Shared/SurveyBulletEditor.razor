@@ -1,0 +1,30 @@
+<div class="bullet-fields">
+    <div>
+        <label for="@InputId">@(ShowSecond ? $"{Label} 1" : Label)</label>
+        <DxMemo InputId="@InputId" Text="@First" TextChanged="@FirstChanged" Rows="@Rows" aria-describedby="@HintId" />
+    </div>
+    @if (ShowSecond)
+    {
+        <div>
+            <label for="@(InputId + "-2")">@Label 2</label>
+            <DxMemo InputId="@(InputId + "-2")" Text="@Second" TextChanged="@SecondChanged" Rows="@Rows" aria-describedby="@HintId" />
+        </div>
+    }
+</div>
+<small id="@HintId">Put each bullet point on a new line.</small>
+
+@code {
+    [Parameter, EditorRequired] public string InputId { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public int Rows { get; set; } = 5;
+    [Parameter] public string? First { get; set; }
+    [Parameter] public EventCallback<string?> FirstChanged { get; set; }
+    [Parameter] public string? Second { get; set; }
+    [Parameter] public EventCallback<string?> SecondChanged { get; set; }
+    private string HintId => InputId + "-hint";
+    private bool ShowSecond { get; set; }
+
+    // Each loaded survey gets a keyed editor. Keep its second box available until save,
+    // so clearing an old entry does not remove the control while the agronomist is typing.
+    protected override void OnInitialized() => ShowSecond = !string.IsNullOrWhiteSpace(Second);
+}

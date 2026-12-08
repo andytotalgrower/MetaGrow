@@ -17,10 +17,11 @@
                  DisplayTime="TimeSpan.FromSeconds(10)" Width="400px" />
 
 <div class="setup-page">
-    <header class="setup-header">
-        <div><AdminBackLink /><h1>Actions list</h1><p>Maintain the actions available when recording survey recommendations.</p></div>
-        <DxButton Text="Refresh" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline" Enabled="@(!_busy)" Click="Refresh" />
-    </header>
+    <WorkAreaHeader Eyebrow="Administration" Title="Actions list"
+                    Description="Maintain the actions available when recording survey recommendations.">
+        <AdminBackLink />
+        <DxButton Text="Refresh" RenderStyle="ButtonRenderStyle.Light" RenderStyleMode="ButtonRenderStyleMode.Outline" Enabled="@(!_busy)" Click="Refresh" />
+    </WorkAreaHeader>
     @if (_options is not null)
     {
         <section class="scope-picker" aria-label="Action list scope">

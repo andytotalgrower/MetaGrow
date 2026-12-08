@@ -22,21 +22,17 @@
                  StickToViewport="true" DisplayTime="TimeSpan.FromSeconds(10)" Width="410px" />
 
 <div class="generation-page">
-    <div class="generation-toolbar">
-        <DxButton Text="Back to Sample surveys" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToSamples" />
-    </div>
-
-    <header class="generation-hero">
-        <div>
-            <span class="generation-kicker">Returned laboratory data</span>
-            <h1>Generate Sample surveys from CSV</h1>
-            <p>Create the surveys, collected samples and linked @ResultTypeName results from returned laboratory files. Each file is imported independently.</p>
-        </div>
+    <WorkAreaHeader Eyebrow="Returned laboratory data" Title="Generate Sample surveys from CSV"
+                    Description="@($"Create the surveys, collected samples and linked {ResultTypeName} results from returned laboratory files. Each file is imported independently.")">
         <div class="hero-safety">
             <span>Preview first</span>
             <strong>Then move on to final generation</strong>
         </div>
-    </header>
+    </WorkAreaHeader>
+
+    <div class="generation-toolbar">
+        <DxButton Text="Back to Sample surveys" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToSamples" />
+    </div>
 
     <SampleAreaNavigation ActivePage="generate" ShowGuide="@(_files.Count == 0)" GuideRequested="@(() => _importGuideRequest++)" />
 

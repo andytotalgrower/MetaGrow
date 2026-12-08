@@ -21,6 +21,16 @@
                  StickToViewport="true" DisplayTime="TimeSpan.FromSeconds(10)" Width="410px" />
 
 <div class="sample-editor-page">
+    <WorkAreaHeader Eyebrow="@($"Sample survey {SurveyId}")" Title="@(_editor?.PropertyName ?? "Edit sample survey")"
+                    Description="@(_editor is null ? null : $"{_editor.SurveyDate:dd MMMM yyyy} · {_editor.AgronomistName} · {_editor.Samples.Count} samples")">
+        @if (_editor is not null)
+        {
+            <div class="type-summary">
+                @if (_editor.Metagen is not null) { <span class="type-badge metagen">Metagen</span> }
+                @if (_editor.Nutrition is not null) { <span class="type-badge nutrition">Chemistry</span> }
+            </div>
+        }
+    </WorkAreaHeader>
     @if (_loading)
     {
         <AppLoadingPanel Text="Loading Sample survey..." />
@@ -52,18 +62,6 @@
                           Enabled="@(!_busy && _pendingDeletion is null)" Click="OpenDeletionPreviewAsync" />
             </div>
         </div>
-
-        <header class="editor-hero">
-            <div>
-                <span class="editor-kicker">Sample survey @SurveyId</span>
-                <h1>@_editor.PropertyName</h1>
-                <p>@_editor.SurveyDate.ToString("dd MMMM yyyy") · @_editor.AgronomistName · @_editor.Samples.Count samples</p>
-            </div>
-            <div class="type-summary">
-                @if (_editor.Metagen is not null) { <span class="type-badge metagen">Metagen</span> }
-                @if (_editor.Nutrition is not null) { <span class="type-badge nutrition">Chemistry</span> }
-            </div>
-        </header>
 
         @if (_canEditOperations)
         {

@@ -1,11 +1,11 @@
 /* Semantic surfaces use the same light/dark palette as the Samples workspace. */
 .definitions-page { padding: 1rem; width: 100%; color: var(--mg-text); }
-.heading, .buttons, .loading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.buttons, .loading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 h1 { font-size: 1.85rem; margin: .3rem 0; }
 h2 { font-size: 1.25rem; }
 h3 { font-size: 1.1rem; }
 p, .help { color: var(--mg-muted); }
-.workspace { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2.2fr); gap: 1rem; align-items: start; }
+.workspace { margin-top: 1rem; display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2.2fr); gap: 1rem; align-items: start; }
 .card-panel { background: var(--bs-body-bg); border: 1px solid var(--mg-border); border-radius: 14px; padding: 1rem; min-width: 0; }
 .help { font-size: .88rem; margin: .8rem 0; }
 .measure-heading { margin-top: 1.25rem; }
@@ -17,5 +17,5 @@ p, .help { color: var(--mg-muted); }
 .card-panel ::deep .definition-row-selected > td:first-child { box-shadow: inset 4px 0 0 var(--mg-link); }
 @container page-content (max-width: 850px) {
     .workspace { grid-template-columns: 1fr; }
-    .heading { flex-wrap: wrap; }
+
 }

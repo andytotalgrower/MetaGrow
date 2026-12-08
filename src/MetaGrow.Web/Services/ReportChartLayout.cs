@@ -18,7 +18,8 @@ public static class ReportChartLayout
     public static string SurveyTitle(string? title) => title?.StartsWith("TGS ", StringComparison.OrdinalIgnoreCase) == true
         ? title[4..].TrimStart() : title ?? string.Empty;
 
-    public static IEnumerable<string> ObservationLines(string text) => text
+    // Historical notes may be empty or already carry typed bullet markers.
+    public static IEnumerable<string> ObservationLines(string? text) => (text ?? string.Empty)
         .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
         .Select(line => line.StartsWith("- ", StringComparison.Ordinal) || line.StartsWith("* ", StringComparison.Ordinal)
             ? line[2..].TrimStart() : line.TrimStart('•').TrimStart())

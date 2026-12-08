@@ -1,6 +1,6 @@
 /* Shared semantic colours follow the saved light/dark scheme. */
 .photo-manager-page {
-    margin: 0 auto;
+    margin: 0 auto; width: 100%;
     max-width: 78rem;
     padding-bottom: 2rem;
 }
@@ -11,24 +11,6 @@
     gap: 0.75rem;
     justify-content: center;
     min-height: 18rem;
-}
-
-.photo-manager-header {
-    align-items: flex-end;
-    border-bottom: 3px solid var(--mg-blue, #007cba);
-    display: flex;
-    gap: 1rem;
-    justify-content: space-between;
-    padding: 1rem 0;
-}
-
-.photo-manager-header h1 {
-    margin: 0.2rem 0;
-}
-
-.photo-manager-header p {
-    color: var(--dxds-color-content-neutral-subdued-rest);
-    margin: 0;
 }
 
 .photo-kicker {
@@ -286,9 +268,7 @@
 }
 
 @container page-content (max-width: 760px) {
-    .photo-manager-header,
-    .photo-section-heading,
-    .existing-photos-heading {
+    .photo-section-heading, .existing-photos-heading {
         align-items: stretch;
         flex-direction: column;
     }

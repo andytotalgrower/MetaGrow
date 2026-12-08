@@ -14,10 +14,11 @@
 <NavigationLock OnBeforeInternalNavigation="BeforeNavigation" />
 
 <div class="setup-page">
-    <header class="setup-header">
-        <div><AdminBackLink /><h1>Multi-crop survey setup</h1><p>Configure survey types, measurements and spray options.</p></div>
-        <DxButton Text="Refresh" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline" Enabled="@(!_busy)" Click="Reload" />
-    </header>
+    <WorkAreaHeader Eyebrow="Administration" Title="Multi-crop survey setup"
+                    Description="Configure survey types, measurements and spray options.">
+        <AdminBackLink />
+        <DxButton Text="Refresh" RenderStyle="ButtonRenderStyle.Light" RenderStyleMode="ButtonRenderStyleMode.Outline" Enabled="@(!_busy)" Click="Reload" />
+    </WorkAreaHeader>
     <div class="message-space" role="status">@if (_message is not null) { <div class="setup-message @(_error ? "error" : "success")">@_message</div> }</div>
     <nav aria-label="Setup sections">
         <DxTabs @key="_tabsVersion" ActiveTabIndex="@Array.FindIndex(Tabs, tab => tab.Key == _tab)" ActiveTabIndexChanged="ChangeSection">

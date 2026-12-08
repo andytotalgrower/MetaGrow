@@ -6,8 +6,8 @@
     padding: clamp(.75rem, 2%, 1.75rem);
     color: var(--mg-text);
 }
-.library-heading, .section-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
-.library-heading h1 { font-size: clamp(1.65rem, 3vw, 2.25rem); line-height: 1.15; letter-spacing: -.025em; margin: 0; }
+.section-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+
 .library-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; margin: 1.2rem 0; }
 .library-search ::deep .dxbl-text-edit { width: 100%; min-width: 0; }
 .library-workspace { display: grid; grid-template-columns: minmax(0, 2fr) minmax(17rem, .95fr); gap: 1rem; align-items: start; }

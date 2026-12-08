@@ -5,6 +5,20 @@ namespace MetaGrow.Web.Tests;
 public class ResponsiveLayoutTests
 {
     [Fact]
+    public void Routed_work_pages_share_the_dashboard_header()
+    {
+        var pages = Path.Combine(FindRepositoryRoot(), "src", "MetaGrow.Web", "Components", "Pages");
+        foreach (var file in Directory.EnumerateFiles(pages, "*.razor", SearchOption.AllDirectories))
+        {
+            var markup = File.ReadAllText(file);
+            // Account management is hosted by the shared account library, including its preview redirect.
+            if (!Regex.IsMatch(markup, """(?m)^@page "(?!/Account/)""")) continue;
+            Assert.True(markup.Contains("<WorkAreaHeader ", StringComparison.Ordinal),
+                $"{Path.GetFileName(file)} needs the shared dashboard header.");
+        }
+    }
+
+    [Fact]
     public void Main_layout_defines_named_page_content_container()
     {
         var repositoryRoot = FindRepositoryRoot();

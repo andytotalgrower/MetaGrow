@@ -1,8 +1,6 @@
 /* Shared semantic colours follow the saved light/dark scheme. */
 .reporting-groups-page { display: flex; flex-direction: column; gap: 1rem; width: 100%; padding-bottom: 2rem; }
-.reporting-groups-hero { align-items: center; background: linear-gradient(115deg, var(--mg-info-surface), transparent 70%); border-left: .3rem solid var(--mg-blue, #007cba); border-radius: .6rem; display: flex; gap: 1rem; justify-content: space-between; padding: 1.25rem 1.4rem; }
-.reporting-groups-hero h1 { font-size: clamp(1.55rem, 2.5vw, 2.15rem); margin: .15rem 0; }
-.reporting-groups-hero p { color: var(--dxds-color-content-neutral-subdued-rest); margin: 0; }
+
 .hero-actions, .detail-actions { align-items: center; display: flex; flex-wrap: wrap; gap: .55rem; }
 .eyebrow { color: var(--mg-link); font-size: .72rem; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
 .reporting-note { align-items: flex-start; background: color-mix(in srgb, var(--mg-info-surface) 65%, transparent); border: 1px solid color-mix(in srgb, var(--mg-blue, #007cba) 22%, transparent); border-radius: .55rem; display: flex; gap: .75rem; padding: .8rem 1rem; }
@@ -69,7 +67,7 @@
 }
 
 @container page-content (max-width: 40rem) {
-    .reporting-groups-hero, .detail-toolbar, .membership-heading { align-items: stretch; flex-direction: column; }
+    .detail-toolbar, .membership-heading { align-items: stretch; flex-direction: column; }
     .hero-actions, .detail-actions { align-items: stretch; flex-direction: column; }
     .summary-strip { grid-template-columns: 1fr; }
     .add-property-panel { grid-template-columns: 1fr; }

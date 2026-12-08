@@ -9,6 +9,10 @@
 <PageTitle>Report block groups | MetaGrow</PageTitle>
 
 <div class="block-groups-page">
+    <WorkAreaHeader Eyebrow="@($"Multi-crop survey {SurveyId}")" Title="Block groups for report"
+                    Description="@(_report is null ? null : $"{_report.PropertyName} · {_report.SurveyDate:dd MMMM yyyy}")">
+        <DxButton Text="Back to report" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToReport" />
+    </WorkAreaHeader>
     @if (_loading)
     {
         <AppLoadingPanel Text="Loading report groups..." />
@@ -16,19 +20,9 @@
     else if (_report is null)
     {
         <div class="editor-message error">@_message</div>
-        <DxButton Text="Back to report" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToReport" />
     }
     else
     {
-        <header class="editor-header">
-            <div>
-                <span class="editor-kicker">Multi-crop survey @SurveyId</span>
-                <h1>Block groups for report</h1>
-                <p>@_report.PropertyName · @_report.SurveyDate.ToString("dd MMMM yyyy")</p>
-            </div>
-            <DxButton Text="Back to report" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToReport" />
-        </header>
-
         <section class="editor-intro">
             <h2>How grouping affects the report</h2>
             <p>Each current-survey chart is produced once per group. A block can appear in one group only; blocks left unselected are omitted from grouped charts.</p>

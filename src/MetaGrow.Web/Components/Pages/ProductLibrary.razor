@@ -9,12 +9,11 @@
 <PageTitle>Product reference library | MetaGrow</PageTitle>
 <DxToastProvider Name="ProductLibraryMessages" StickToViewport="true" />
 <div class="library-page">
-    <AdminBackLink />
-    <header class="library-heading">
-        <h1>Product reference library</h1>
+    <WorkAreaHeader Eyebrow="Administration" Title="Product reference library">
+        <AdminBackLink />
         <DxButton Text="Refresh" IconCssClass="oi oi-reload" Click="Load" Enabled="@(!_busy)"
-                  RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline" />
-    </header>
+                  RenderStyle="ButtonRenderStyle.Light" RenderStyleMode="ButtonRenderStyleMode.Outline" />
+    </WorkAreaHeader>
     <form class="library-search" role="search" @onsubmit="Load" @onsubmit:preventDefault>
         <DxTextBox @bind-Text="_query" BindValueMode="BindValueMode.OnInput" NullText="Search by crop, product or guide text"
                    aria-label="Search by crop, product or guide text" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />

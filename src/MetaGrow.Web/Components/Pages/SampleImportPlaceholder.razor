@@ -18,6 +18,16 @@
                  StickToViewport="true" DisplayTime="TimeSpan.FromSeconds(10)" Width="410px" />
 
 <div class="soil-import-page">
+    <WorkAreaHeader Eyebrow="@($"Sample survey {SurveyId}")" Title="@($"Import {ResultTypeName} results")"
+                    Description="@(_editor is null ? null : $"{_editor.PropertyName} · {_editor.SurveyDate:dd MMMM yyyy}")">
+        @if (_editor is not null)
+        {
+            <div class="hero-safety">
+                <span>Preview first</span>
+                <strong>No survey or sample items are created</strong>
+            </div>
+        }
+    </WorkAreaHeader>
     <div class="import-toolbar">
         <DxButton Text="Back to Sample survey" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToSurvey" />
         <DxButton Text="Linked lab data" RenderStyle="ButtonRenderStyle.Secondary" Click="ViewLabData" />
@@ -33,18 +43,6 @@
     }
     else
     {
-        <header class="import-hero">
-            <div>
-                <span class="import-kicker">Sample survey @SurveyId</span>
-                <h1>Import @ResultTypeName results</h1>
-                <p>@_editor.PropertyName · @_editor.SurveyDate.ToString("dd MMMM yyyy")</p>
-            </div>
-            <div class="hero-safety">
-                <span>Preview first</span>
-                <strong>No survey or sample items are created</strong>
-            </div>
-        </header>
-
         <section class="result-type-card" aria-labelledby="result-type-heading">
             <div>
                 <span class="import-kicker">Sample Type</span>

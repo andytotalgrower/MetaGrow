@@ -10,20 +10,6 @@
 .import-toolbar { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: .35rem; }
 .import-loading { display: flex; align-items: center; gap: .7rem; min-height: 10rem; justify-content: center; }
 
-.import-hero {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 1.5rem;
-    padding: 1.8rem 2rem;
-    border-radius: 1rem;
-    color: #fff;
-    background: linear-gradient(125deg, #173c50 0%, #1f6371 58%, #34816f 100%);
-    box-shadow: 0 .8rem 2.2rem rgba(18, 56, 72, .18);
-}
-
-.import-hero h1 { margin: .25rem 0 .35rem; font-size: clamp(1.65rem, 3vw, 2.4rem); }
-.import-hero p { margin: 0; color: rgba(255,255,255,.82); }
 .import-kicker { display: block; font-size: .76rem; font-weight: 800; letter-spacing: .09em; text-transform: uppercase; }
 .hero-safety { display: flex; flex-direction: column; align-items: flex-end; gap: .15rem; text-align: right; }
 .hero-safety span { color: #c5f1dd; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; font-size: .72rem; }
@@ -123,7 +109,7 @@
 }
 
 @container page-content (max-width: 650px) {
-    .import-hero { align-items: flex-start; flex-direction: column; padding: 1.35rem; }
+
     .hero-safety { align-items: flex-start; text-align: left; }
     .section-heading.split, .commit-bar { align-items: stretch; flex-direction: column; }
     .preview-file { align-items: flex-start; text-align: left; }

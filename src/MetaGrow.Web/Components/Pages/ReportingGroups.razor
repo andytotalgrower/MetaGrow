@@ -9,19 +9,15 @@
 <PageTitle>Reporting groups | MetaGrow</PageTitle>
 
 <div class="reporting-groups-page">
-    <header class="reporting-groups-hero">
-        <div>
-            <span class="eyebrow">Farm administration</span>
-            <h1>Reporting groups</h1>
-            <p>Group farms whose crop monitoring results can be combined in reporting charts.</p>
-        </div>
+    <WorkAreaHeader Eyebrow="Farm administration" Title="Reporting groups"
+                    Description="Group farms whose crop monitoring results can be combined in reporting charts.">
         <div class="hero-actions">
-            <DxButton Text="Back to farm setup" RenderStyle="ButtonRenderStyle.Secondary"
+            <DxButton Text="Back to farm setup" RenderStyle="ButtonRenderStyle.Light"
                       RenderStyleMode="ButtonRenderStyleMode.Outline" Click="BackToFarmSetup" />
             <DxButton Text="New reporting group" RenderStyle="ButtonRenderStyle.Primary"
                       Click="NewGroup" Enabled="@(!_busy)" />
         </div>
-    </header>
+    </WorkAreaHeader>
 
     <section class="reporting-note" aria-label="How reporting groups are used">
         <span class="note-icon" aria-hidden="true">i</span>

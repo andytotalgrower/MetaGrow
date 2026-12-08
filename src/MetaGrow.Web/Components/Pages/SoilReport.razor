@@ -17,7 +17,7 @@
 <div class="soil-report-workspace">
     @if (_workspace?.Document is null)
     {
-        <div class="title no-print"><h1 class="title-header-text">Sample report</h1><div class="title-content-text">Sample survey @SurveyId</div></div>
+        <div class="no-print"><WorkAreaHeader Eyebrow="@($"Sample survey {SurveyId}")" Title="Sample report" /></div>
     }
     <div class="tools no-print" role="toolbar" aria-label="Report tools">
         @* Icon actions retain accessible names and native tooltips for mouse and assistive-technology users. *@

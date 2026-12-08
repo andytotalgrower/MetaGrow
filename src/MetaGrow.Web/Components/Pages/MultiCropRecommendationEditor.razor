@@ -14,6 +14,8 @@
 <PageTitle>@(RecommendationId > 0 ? "Edit" : "Add") action or spray | MetaGrow</PageTitle>
 
 <div class="recommendation-editor-page">
+    <WorkAreaHeader Eyebrow="@($"Multi-crop survey {SurveyId}")" Title="@($"{(RecommendationId > 0 ? "Edit" : "Add")} action or spray recommendation")"
+                    Description="@(_surveyEditor is null ? null : $"{_surveyEditor.Survey.PropertyName} · {_surveyEditor.Survey.SurveyDate:dd MMMM yyyy}")" />
     @if (_loading)
     {
         <AppLoadingPanel Text="Loading recommendation editor..." />
@@ -35,14 +37,6 @@
                 <DxButton Text="Save recommendation" RenderStyle="ButtonRenderStyle.Primary" Enabled="@(!_busy)" Click="SaveAsync" />
             </div>
         </div>
-
-        <header class="editor-hero">
-            <div>
-                <span class="editor-kicker">Multi-crop survey @SurveyId</span>
-                <h1>@(RecommendationId > 0 ? "Edit" : "Add") action or spray recommendation</h1>
-                <p>@_surveyEditor.Survey.PropertyName · @_surveyEditor.Survey.SurveyDate.ToString("dd MMMM yyyy")</p>
-            </div>
-        </header>
 
         @if (!string.IsNullOrWhiteSpace(_message))
         {

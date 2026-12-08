@@ -14,10 +14,11 @@
 <NavigationLock OnBeforeInternalNavigation="BeforeNavigation" />
 
 <div class="crop-types-page">
-    <header>
-        <div><AdminBackLink /><h1>Crop types</h1><p>Maintain crops and the parent crops they belong to.</p></div>
+    <WorkAreaHeader Eyebrow="Administration" Title="Crop types"
+                    Description="Maintain crops and the parent crops they belong to.">
+        <AdminBackLink />
         <DxButton Text="Add crop" RenderStyle="ButtonRenderStyle.Primary" Click="@(() => RequestNewCropAsync(0))" Enabled="@(CanSelect && !_loading && _loaded)" />
-    </header>
+    </WorkAreaHeader>
     @if (_message is not null)
     {
         <div class="crop-message @(_error ? "error" : "success")" role="status">@_message</div>
