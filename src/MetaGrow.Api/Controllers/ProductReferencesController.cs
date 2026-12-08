@@ -1,4 +1,5 @@
 using ApiModels.MetaGrow;
+using Azure.Core;
 using MetaGrow.Api.Models;
 using MetaGrow.Api.Services.ProductReferences;
 using MetaGrow.Shared.Models;
@@ -9,7 +10,7 @@ namespace MetaGrow.Api.Controllers;
 
 [ApiController, Route("product-references")]
 [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist)]
-public sealed class ProductReferencesController(ProductLibraryStore _store, ProductLibraryOptions _options, IHttpClientFactory _clients) : ControllerBase
+public sealed class ProductReferencesController(ProductLibraryStore _store, ProductLibraryOptions _options, IHttpClientFactory _clients, TokenCredential _credential) : ControllerBase
 {
     [HttpGet("status")]
     public ProductLibraryStatus Status()
@@ -63,7 +64,8 @@ public sealed class ProductReferencesController(ProductLibraryStore _store, Prod
             try
             {
                 using var client = _clients.CreateClient("CropGuideGraph");
-                connection = await GraphGuideSource.Resolve(client, GraphGuideSource.Credential(_options), request.FolderUrl, token);
+                // Folder reconnection uses the same Graph identity as the nightly sync.
+                connection = await GraphGuideSource.Resolve(client, _credential, request.FolderUrl, token);
             }
             catch (Exception) when (!token.IsCancellationRequested)
             {

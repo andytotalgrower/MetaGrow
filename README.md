@@ -85,7 +85,7 @@ Both applications write rolling Serilog files under `C:\Logs\MetaGrow`. Shared-r
 
 Do not commit plaintext production credentials. The applications support encrypted values under `MySettings`; the API also requires a JWT signing key of at least 64 characters.
 
-Graph mail and TGS client defaults are maintained once in the sibling `Metagen.Shared/appsettings.Metagen.json` file, shared with MetaAgency and automatically copied to build/publish output. Application settings, development secrets and environment variables override these defaults. The API decrypts Graph credentials through `GetMetagenGraphMail`, using the same key-index-5 contract as MetaAgency. Database, API identity and public application URLs remain application-specific. Republish consumers after updating the shared defaults; no extra Graph or TGS environment variables are required.
+MetaGrow.Api uses the Sales Dashboard Graph settings in its server-side `appsettings.json` for mail and SharePoint. Under `MySettings`, the tenant ID, client ID and secret use the Sales Dashboard key-index-5 encryption convention. The sender mailbox is plain text. When rotating the Sales Dashboard secret, update the encrypted value in MetaGrow.Api and republish. TGS client defaults come from the sibling `Metagen.Shared/appsettings.Metagen.json` file copied into build and publish output.
 
 ## Configuration
 
@@ -103,7 +103,7 @@ Environment variables use `__` for `:`. The API and Web load the shared defaults
 | `WebBaseUrl` | API | Web origin for confirmation/recovery links and passkey validation |
 | `TgsApi__DevelopmentBaseUrl` | API and Web | Development TGS URL, currently `https://localhost:7095/` |
 | `MySettings__TgsApiUrl`, `MySettings__TgsApiGuid`, `MySettings__TgsApiEmail` | API and Web | Optional encrypted overrides for the shared TGS defaults |
-| `GraphMail__*` | API | Optional overrides for shared Graph account-mail settings; credential fields use key-index-5 encryption |
+| `MySettings__GraphTenantId`, `MySettings__GraphClientId`, `MySettings__GraphClientSecret`, `MySettings__GraphSenderMailbox` | API | Optional overrides for the published Sales Dashboard Graph settings. The first three values are encrypted. The mailbox defaults to `itadmin@metagen.com.au`. |
 | `Mfa__Required`, `Mfa__Issuer` | API | Authenticator policy and issuer; MFA defaults to required |
 | `Cors__WebOrigin` | API | Optional allowed browser origin; ordinary Web/API calls run server-to-server |
 | `RateLimiting__AuthPermitPerMinute` | API | Per-client authentication request limit, default 10 |

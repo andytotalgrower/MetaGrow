@@ -1,4 +1,5 @@
 using System.Net;
+using Azure.Core;
 using ApiModels.MetaGrow;
 using MetaGrow.Api.Data;
 using MetaGrow.Api.Models;
@@ -17,18 +18,17 @@ internal interface ILibraryInputs
 }
 
 internal sealed class LibraryInputs(ProductLibraryOptions _options, IHttpClientFactory _clients, IServiceProvider _services,
-    ApplicationDbContext _db, IGraphMailService _mail, IConfiguration _config) : ILibraryInputs
+    ApplicationDbContext _db, IGraphMailService _mail, IConfiguration _config, TokenCredential _credential) : ILibraryInputs
 {
     public async Task<(IProductGuideSource Source, string Origin)> Connect(LibraryState state, CancellationToken token)
     {
         if (state.Connection is null && _options.LocalSourcePath.Length > 0)
             return (new LocalGuideSource(_options.LocalSourcePath), Path.GetFullPath(_options.LocalSourcePath));
         var http = _clients.CreateClient("CropGuideGraph");
-        var credential = GraphGuideSource.Credential(_options);
         state.Connection ??= _options.DriveId.Length > 0 && _options.FolderId.Length > 0
             ? new(_options.DriveId, _options.FolderId)
-            : await GraphGuideSource.Resolve(http, credential, _options.SharePointFolderUrl, token);
-        return (new GraphGuideSource(http, credential, state.Connection), state.Connection.DriveId + "/" + state.Connection.FolderId);
+            : await GraphGuideSource.Resolve(http, _credential, _options.SharePointFolderUrl, token);
+        return (new GraphGuideSource(http, _credential, state.Connection), state.Connection.DriveId + "/" + state.Connection.FolderId);
     }
 
     public async Task<List<ReferenceProduct>> Catalogue(CancellationToken token)

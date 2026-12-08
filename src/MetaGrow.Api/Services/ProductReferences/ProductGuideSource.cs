@@ -2,7 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using Azure.Core;
 using Azure.Identity;
-using MetaGrow.Api.Models;
+using Metagen.Shared.Services;
 using MetaGrow.Shared.Models;
 
 namespace MetaGrow.Api.Services.ProductReferences;
@@ -107,10 +107,11 @@ internal sealed class GraphGuideSource(HttpClient _http, TokenCredential _creden
     private string DrivePath => "/v1.0/drives/" + Uri.EscapeDataString(_source.DriveId) + "/items/";
     private string Item(string id) => "https://graph.microsoft.com" + DrivePath + Uri.EscapeDataString(id);
 
-    internal static TokenCredential Credential(ProductLibraryOptions options) =>
-        string.IsNullOrWhiteSpace(options.ClientSecret)
+    // Reuse the mail identity for Graph reads and retain managed identity for hosts without an app secret.
+    internal static TokenCredential Credential(GraphMailOptions options) =>
+        string.IsNullOrWhiteSpace(options.SecretValue)
             ? new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned)
-            : new ClientSecretCredential(options.TenantId, options.ClientId, options.ClientSecret);
+            : new ClientSecretCredential(options.DirectoryTenantId, options.ApplicationClientId, options.SecretValue);
 
     private async Task<HttpResponseMessage> Get(string url, CancellationToken token)
     {

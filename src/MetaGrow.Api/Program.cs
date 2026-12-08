@@ -127,9 +127,18 @@ builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath))
     .SetApplicationName("MetaGrow.Api");
 
-// Use the same encrypted mail configuration as MetaAgency rather than maintaining another copy.
-var graphMail = builder.Configuration.GetMetagenGraphMail();
+// SharePoint and outgoing mail use the same encrypted MySettings identity as Sales Dashboard.
+var graphMail = new GraphMailOptions
+{
+    DirectoryTenantId = GraphSetting("GraphTenantId"),
+    ApplicationClientId = GraphSetting("GraphClientId"),
+    SecretValue = GraphSetting("GraphClientSecret"),
+    EmailAddress = bootstrapSettings.GetSetting("GraphSenderMailbox")
+};
+string GraphSetting(string name) => string.IsNullOrWhiteSpace(bootstrapSettings.GetSetting(name))
+    ? "" : bootstrapSettings.GetEncryptedSetting(name);
 builder.Services.AddSingleton(graphMail);
+builder.Services.AddSingleton<Azure.Core.TokenCredential>(_ => GraphGuideSource.Credential(graphMail));
 builder.Services.AddSingleton<IGraphMailService>(_ => new GraphMailService(new HttpClient(), graphMail));
 builder.Services.AddSingleton<MailQueue>();
 builder.Services.AddHostedService<MailDispatcher>();

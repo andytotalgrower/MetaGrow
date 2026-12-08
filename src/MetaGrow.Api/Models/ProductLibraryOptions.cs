@@ -8,8 +8,5 @@ public sealed class ProductLibraryOptions
     public string DriveId { get; set; } = "";
     public string FolderId { get; set; } = "";
     public string SharePointFolderUrl { get; set; } = "";
-    public string TenantId { get; set; } = "";
-    public string ClientId { get; set; } = "";
-    public string ClientSecret { get; set; } = "";
     public int BrisbaneHour { get; set; } = 2;
 }
