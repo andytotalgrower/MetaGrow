@@ -10,11 +10,11 @@
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject IToastNotificationService ToastService
 @inject NavigationManager Navigation
-@inject IJSRuntime JS
 @inject SoilReportApiClient _soilReports
 
+<ConfirmDialog @ref="_confirmation" />
 <PageTitle>Generate Sample surveys from CSV | MetaGrow</PageTitle>
-<NavigationLock ConfirmExternalNavigation="@(PendingFiles.Count > 0 || _pendingSoilSettings.Count > 0 || Busy)" OnBeforeInternalNavigation="ConfirmNavigationAsync" />
+<NavigationLock OnBeforeInternalNavigation="ConfirmNavigationAsync" />
 
 <DxToastProvider Name="SampleSurveyGenerationMessages" MaxToastCount="3"
                  AnimationType="ToastAnimationType.Slide"
@@ -387,6 +387,7 @@
 </DxPopup>
 
 @code {
+    private ConfirmDialog _confirmation = default!;
     private int _importGuideRequest;
     private const int MaxFileBytes = 20 * 1024 * 1024;
     private static readonly List<string> AcceptedFileTypes = [".csv"];
@@ -741,7 +742,7 @@
         var leaveMessage = _pendingSoilSettings.Count > 0
             ? "Some imported surveys still need their soil report template saved. Leave this page? Completed imports will stay saved; select the template on each survey before opening its report. Remaining file previews will be discarded."
             : "Leave this page and discard the remaining file previews? Completed imports will stay saved.";
-        if ((PendingFiles.Count > 0 || _pendingSoilSettings.Count > 0) && !await JS.InvokeAsync<bool>("confirm", leaveMessage))
+        if ((PendingFiles.Count > 0 || _pendingSoilSettings.Count > 0) && !await _confirmation.ShowAsync(leaveMessage, "Leave import queue?", "Leave", true))
             context.PreventNavigation();
     }
 

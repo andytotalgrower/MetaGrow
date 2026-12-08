@@ -202,8 +202,8 @@ public class MultiCropSetupTests
     public async Task DecliningDiscardKeepsDraftAndSelection()
     {
         var page = new MultiCropSetup();
-        var js = new Confirm(false);
-        typeof(MultiCropSetup).GetProperty("JS", Hidden)!.SetValue(page, js);
+        var dialog = new TestConfirmationDialog();
+        typeof(MultiCropSetup).GetField("_confirmation", Hidden)!.SetValue(page, dialog);
         await Invoke(page, "Edit", new SurveyTypeSetup(), "New type");
         var draft = (SurveyTypeSetup)Field(page, "_draft")!;
         draft.ApplicationName = "Unsaved";
@@ -211,14 +211,14 @@ public class MultiCropSetupTests
         Assert.Same(draft, Field(page, "_draft"));
         Assert.Equal("types", Field(page, "_tab"));
         Assert.Equal(1, Field(page, "_tabsVersion"));
-        Assert.Equal(1, js.Calls);
+        Assert.Equal(1, dialog.Calls);
     }
 
     [Fact]
     public async Task DecliningDiscardPreventsReorder()
     {
         var page = new MultiCropSetup();
-        typeof(MultiCropSetup).GetProperty("JS", Hidden)!.SetValue(page, new Confirm(false));
+        typeof(MultiCropSetup).GetField("_confirmation", Hidden)!.SetValue(page, new TestConfirmationDialog());
         await Invoke(page, "Edit", new SurveyGroupSetup(), "Edit group");
         var draft = (SurveyGroupSetup)Field(page, "_draft")!;
         draft.GroupName = "Unsaved";
@@ -248,7 +248,7 @@ public class MultiCropSetupTests
     public async Task AcceptingDiscardClearsCloneState()
     {
         var page = new MultiCropSetup();
-        typeof(MultiCropSetup).GetProperty("JS", Hidden)!.SetValue(page, new Confirm(true));
+        typeof(MultiCropSetup).GetField("_confirmation", Hidden)!.SetValue(page, new TestConfirmationDialog { Answer = true });
         await Invoke(page, "Clone", new SurveyTypeSetup { ApplicationId = 7 });
         ((SurveyTypeSetup)Field(page, "_draft")!).ApplicationName = "Unsaved";
         await Invoke(page, "ChangeSection", 1);
@@ -269,16 +269,6 @@ public class MultiCropSetupTests
     private sealed class StaticJs : IJSRuntime
     {
         public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) => ValueTask.FromResult(default(T)!);
-        public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<T>(identifier, args);
-    }
-    private sealed class Confirm(bool answer) : IJSRuntime
-    {
-        public int Calls;
-        public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args)
-        {
-            Assert.Equal("confirm", identifier); Calls++;
-            return ValueTask.FromResult((T)(object)answer);
-        }
         public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken cancellationToken, object?[]? args) => InvokeAsync<T>(identifier, args);
     }
 }

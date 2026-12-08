@@ -1,0 +1,10 @@
+.correction-reason {
+    display: grid;
+    gap: .4rem;
+    padding: .75rem .85rem;
+    background: var(--mg-info-surface);
+    border-inline-start: .25rem solid var(--mg-info-border);
+    border-radius: .35rem;
+}
+.correction-reason label { color: var(--mg-info-text); font-weight: 700; font-size: 1rem; }
+.correction-reason label span { font-size: .85rem; font-weight: 500; }

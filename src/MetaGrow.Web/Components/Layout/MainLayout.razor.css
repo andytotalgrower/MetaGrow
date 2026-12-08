@@ -28,6 +28,8 @@
 .drawer-content {
     display: flex;
     flex-direction: column;
+    /* Separate the shared toolbar from every page. A hidden print toolbar takes up no gap. */
+    row-gap: .75rem;
     height: 100%;
     overflow: auto;
     padding: 2rem 1.5rem 1.5rem;

@@ -1,0 +1,32 @@
+.observations, .reading-form { display: grid; gap: .65rem; min-width: 0; }
+.field-card { min-width: 0; background: var(--bs-body-bg,white); border: 1px solid var(--bs-border-color,#d9e1e6); border-radius: .65rem; padding: 1rem; }
+.actions, .readings, .filter-bar { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.filter-bar { align-items: flex-end; margin-bottom: .9rem; }
+.filter-bar > div { min-width: min(13rem,100%); flex: 1 1 15rem; }
+.filter-bar label, .reading-form label { display: block; font-weight: 600; font-size: .85rem; }
+.readings { gap: .35rem; overflow-wrap: anywhere; }
+.readings ::deep button { max-width: 100%; white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.hint, .reading-form small, .history small { font-size: .85rem; color: var(--bs-secondary-color,#52616b); }
+.reading-context, .reading-form p { margin: 0; }
+.history summary { font-weight: 600; cursor: pointer; }
+.history article { margin-top: .5rem; padding: .45rem 0; border-top: 1px solid var(--bs-border-color,#d9e1e6); overflow-wrap: anywhere; }
+
+/* Keep the current block and plant in reach while scanning a long template. */
+.plant-nav, .plant-save { position: sticky; z-index: 2; box-shadow: 0 2px 8px #172d4012; }
+.plant-nav { top: 0; display: flex; align-items: end; flex-wrap: wrap; gap: .65rem; }
+.plant-nav > div:first-child { flex: 1 1 15rem; }
+.plant-nav label, .field-label { font-size: .87rem; font-weight: 600; }
+.plant-group header, .field-label { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.plant-group header { justify-content: start; margin-bottom: .55rem; }
+.plant-group h2 { font-size: 1rem; margin: 0; }
+.scope { background: #e4f2f7; color: #23566d; border-radius: .3rem; padding: .15rem .45rem; font-size: .78rem; }
+.plant-fields { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(15rem,100%),1fr)); gap: .6rem; }
+.plant-fields:not(:empty) + ::deep * { margin-top: .65rem; }
+.plant-field { min-width: 0; display: grid; gap: .3rem; align-content: start; padding: .5rem; border: 1px solid var(--bs-border-color); border-radius: .4rem; overflow-wrap: anywhere; }
+.plant-field.changed { border-color: #43839a; background: #eff8fa; }
+.field-label strong { margin-right: .25rem; }
+.plant-field ::deep .reading-input { display: grid; gap: .3rem; }
+.plant-field small { font-size: .78rem; color: #4b6068; }
+.plant-field ::deep input, .plant-field ::deep textarea { scroll-margin-block: 10rem; }
+.plant-save { bottom: 0; justify-content: end; }
+@container page-content (max-width: 600px) { .plant-nav { position: static; } }

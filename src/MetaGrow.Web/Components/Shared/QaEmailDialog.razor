@@ -1,0 +1,102 @@
+@using MetaGrow.Shared.Models
+@using MetaGrow.Web.Services
+@inject SoilReportApiClient Api
+
+<DxPopup Visible="true" VisibleChanged="OnVisibleChanged" HeaderText="@(_version.HasValue ? "QA email" : "Submit for peer QA")"
+         Width="min(560px, 95vw)" ShowFooter="true" ShowCloseButton="@(!_busy)" CloseOnOutsideClick="false" CloseOnEscape="@(!_busy)">
+    <BodyContentTemplate>
+        @if (!_version.HasValue) { @ChildContent }
+        @if (_busy) { <AppLoadingPanel Text="@_progress" /> }
+        @if (_options?.Recipients.Count > 0 && _options.Outcome is null)
+        {
+            <label class="mt-2" for="qa-reviewer">Email a reviewer (optional)</label>
+            <DxComboBox Data="@_options.Recipients" TextFieldName="Label" ValueFieldName="Id" @bind-Value="_recipient"
+                        InputId="qa-reviewer" NullText="Choose a reviewer" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto"
+                        Enabled="@(!_busy)" SearchMode="ListSearchMode.AutoSearch" />
+        }
+        @if (!string.IsNullOrEmpty(_feedback)) { <p class="mt-2 mb-0" role="status">@_feedback</p> }
+        @if (!_version.HasValue && !string.IsNullOrEmpty(WorkflowError)) { <p role="alert">@WorkflowError</p> }
+    </BodyContentTemplate>
+    <FooterContentTemplate>
+        @if (!_version.HasValue)
+        {
+            <DxButton Text="Submit for QA" Enabled="@(!_busy && CanSubmit)" Click="Submit" />
+        }
+        else if ((_options?.Outcome is null or "Failed") && !string.IsNullOrWhiteSpace(_recipient))
+        {
+            <DxButton Text="@(_options?.Outcome == "Failed" ? "Retry email" : "Send QA email")" Enabled="@(!_busy)" Click="Send" />
+        }
+        <DxButton Text="@(_version.HasValue ? "Close" : "Cancel")" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => Closed.InvokeAsync())" />
+    </FooterContentTemplate>
+</DxPopup>
+
+@code {
+    [Parameter, EditorRequired] public string Kind { get; set; } = "";
+    [Parameter] public int SurveyId { get; set; }
+    [Parameter] public long? ExistingVersion { get; set; }
+    [Parameter] public Func<Task<long?>>? SubmitWorkflow { get; set; }
+    [Parameter] public bool CanSubmit { get; set; } = true;
+    [Parameter] public string? WorkflowError { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public EventCallback Closed { get; set; }
+    private QaEmailOptions? _options;
+    private string? _recipient, _feedback;
+    private string _progress = "Loading reviewers…";
+    private bool _busy;
+    private long? _version;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _version = ExistingVersion;
+        _busy = true;
+        try { Show(await Api.QaRecipients(Kind, SurveyId)); }
+        catch (Exception) { _feedback = "The reviewer list is unavailable. You can still submit for QA and reopen QA email later."; }
+        finally { _busy = false; }
+    }
+
+    private Task OnVisibleChanged(bool visible) => visible || _busy ? Task.CompletedTask : Closed.InvokeAsync();
+
+    private void Show(QaEmailOptions result)
+    {
+        _options = result;
+        _recipient = result.RecipientId;
+        _feedback = result.Message;
+    }
+
+    // A failed transition never sends. A failed email can be retried without repeating the transition.
+    private async Task Submit()
+    {
+        if (_busy || !CanSubmit || SubmitWorkflow is null) return;
+        _busy = true;
+        _progress = "Submitting for QA…";
+        try
+        {
+            _version = await SubmitWorkflow();
+            if (!_version.HasValue) return;
+            if (string.IsNullOrEmpty(_recipient)) { await Closed.InvokeAsync(); return; }
+            await SendSelected();
+        }
+        catch (Exception) { _feedback = "Refresh the report to check its workflow and QA email status."; }
+        finally { _busy = false; }
+    }
+
+    private async Task Send()
+    {
+        if (_busy) return;
+        _busy = true;
+        try { await SendSelected(); }
+        finally { _busy = false; }
+    }
+
+    private async Task SendSelected()
+    {
+        _progress = "Sending QA email…";
+        await InvokeAsync(StateHasChanged);
+        try { Show(await Api.SendQaEmail(Kind, SurveyId, new(_recipient!, _version!.Value))); }
+        catch (Exception)
+        {
+            _recipient = null;
+            _feedback = "The report is awaiting QA. Reopen QA email to check whether the request was accepted.";
+        }
+    }
+}

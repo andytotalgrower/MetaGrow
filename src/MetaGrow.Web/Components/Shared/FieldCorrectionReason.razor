@@ -1,0 +1,14 @@
+@* The label and required indicator stay together even when popup contents scroll or wrap. *@
+<div class="correction-reason">
+    <label for="@InputId">@Label <span>(required)</span></label>
+    <DxMemo InputId="@InputId" Text="@Text" TextChanged="@TextChanged" Enabled="@Enabled"
+            MaxLength="500" Rows="2" BindValueMode="BindValueMode.OnInput" />
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string InputId { get; set; } = "";
+    [Parameter] public string Label { get; set; } = "Reason for correction";
+    [Parameter] public string Text { get; set; } = "";
+    [Parameter] public EventCallback<string> TextChanged { get; set; }
+    [Parameter] public bool Enabled { get; set; } = true;
+}

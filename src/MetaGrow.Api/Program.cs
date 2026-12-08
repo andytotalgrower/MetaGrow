@@ -139,6 +139,10 @@ string GraphSetting(string name) => string.IsNullOrWhiteSpace(bootstrapSettings.
     ? "" : bootstrapSettings.GetEncryptedSetting(name);
 builder.Services.AddSingleton(graphMail);
 builder.Services.AddSingleton<Azure.Core.TokenCredential>(_ => GraphGuideSource.Credential(graphMail));
+// QA uses the shared Graph identity and mailbox. Replies go to the survey owner.
+builder.Services.AddScoped<MetaGrow.Api.Services.QaEmail.QaEmailService>();
+builder.Services.AddHttpClient<MetaGrow.Api.Services.QaEmail.QaMailbox>()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<IGraphMailService>(_ => new GraphMailService(new HttpClient(), graphMail));
 builder.Services.AddSingleton<MailQueue>();
 builder.Services.AddHostedService<MailDispatcher>();

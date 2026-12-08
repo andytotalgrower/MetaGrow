@@ -5,8 +5,8 @@
 @attribute [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist)]
 @inject ITgsApiService TgsApi
 @inject NavigationManager Navigation
-@inject IJSRuntime JavaScript
 
+<ConfirmDialog @ref="_confirmation" />
 <PageTitle>Edit Survey Images | MetaGrow</PageTitle>
 
 <div class="photo-manager-page">
@@ -154,6 +154,7 @@
 </div>
 
 @code {
+    private ConfirmDialog _confirmation = default!;
     private const int MaxPhotoBytes = 20 * 1024 * 1024;
     private static readonly List<string> AllowedFileExtensions = [".jpg", ".jpeg"];
 
@@ -269,7 +270,7 @@
 
     private async Task RemovePhotoAsync(MultiCropReportPhotoDto photo)
     {
-        var confirmed = await JavaScript.InvokeAsync<bool>("confirm", $"Remove '{PhotoHeading(photo)}' from this survey and its reports?");
+        var confirmed = await _confirmation.ShowAsync($"Remove '{PhotoHeading(photo)}' from this survey and its reports?", "Remove photo?", "Remove", true);
         if (!confirmed) return;
 
         _saving = true;

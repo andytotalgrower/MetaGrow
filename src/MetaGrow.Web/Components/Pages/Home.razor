@@ -193,12 +193,12 @@
     </AuthorizeView>
 
     <AuthorizeView Roles="@(MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Accountant)">
-        <DashboardApprovals />
+        <DashboardApprovals @ref="_approvals" />
     </AuthorizeView>
 
 </div>
 
-<SurveyDeletionRequestPopup @ref="_deletionPopup" />
+<SurveyDeletionRequestPopup @ref="_deletionPopup" Requested="OnSurveyDeletionRequestedAsync" />
 
 @code {
     private static readonly AreaOption[] AreaOptions =
@@ -220,6 +220,9 @@
     private IDisposable? _realtimeSubscription;
     private Task? _reconciliationTask;
     private SurveyDeletionRequestPopup? _deletionPopup;
+    private DashboardApprovals? _approvals;
+    private Task OnSurveyDeletionRequestedAsync(MetaGrowSampleSurveyDeletionDto request) =>
+        _approvals?.ShowSubmittedDeletionAsync(request) ?? Task.CompletedTask;
     private IGrid? _queueGrid;
 
     private void FitQueueColumns()

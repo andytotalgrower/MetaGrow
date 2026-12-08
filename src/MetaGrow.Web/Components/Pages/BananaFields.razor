@@ -1,0 +1,214 @@
+@page "/surveys/banana/{SurveyId:int}/field-data"
+@using System.Globalization
+@using System.Text.Json
+@using ApiModels
+@using ApiModels.MetaGrow
+@using Metagen.Shared.Services
+@using MetaGrow.Web.Services
+@attribute [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist)]
+@inject ITgsApiService Api
+@inject ApiTokenService Tokens
+@inject AuthenticationStateProvider Authentication
+@inject NavigationManager Navigation
+@inject IToastNotificationService Toasts
+
+<ConfirmDialog @ref="_confirmation" />
+<PageTitle>Banana field data | MetaGrow</PageTitle>
+<NavigationLock OnBeforeInternalNavigation="BeforeNavigation" />
+<DxToastProvider Name="BananaFieldMessages" MaxToastCount="3" StickToViewport="true" HorizontalAlignment="HorizontalAlignment.Right" />
+<main class="banana-fields">
+    <WorkAreaHeader Eyebrow="@($"Banana survey {SurveyId}")" Title="Banana Field Data"
+        Description="@(_sheet is null ? "" : $"{_sheet.PropertyName} · {_sheet.VisitDate:dd MMM yyyy} · {MultiCropSurveyStatus.Name(_sheet.StatusId)}")">
+        <div class="field-tools">
+            <DxButton Text="Refresh" IconCssClass="oi oi-reload" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_loading && !_busy)" Click="Load" />
+            <DxButton Text="Survey editor" IconCssClass="oi oi-arrow-left" RenderStyle="ButtonRenderStyle.Secondary" Click="Back" />
+            <DxButton Text="View report" IconCssClass="oi oi-external-link" RenderStyle="ButtonRenderStyle.Secondary" Click="Report" />
+        </div>
+    </WorkAreaHeader>
+    @if (_loading) { <AppLoadingPanel Text="Loading banana field data…" /> }
+    else if (_sheet is null)
+    {
+        <section class="field-card" role="alert"><p>@_error</p><DxButton Text="Retry" Click="Load" /></section>
+    }
+    else
+    {
+        <section class="field-card">
+            @if (!Editable)
+            {
+                <p class="field-hint">To correct observations, return the survey to In progress in the survey editor.</p>
+            }
+            <DxGrid Data="@_rows" KeyFieldName="@nameof(FieldRow.RowKey)" ShowAllRows="true" PagerVisible="false"
+                    TextWrapEnabled="true" HighlightRowOnHover="true" AllowSort="false"
+                    DetailExpandButtonDisplayMode="GridDetailExpandButtonDisplayMode.Never">
+                <Columns>
+                    <DxGridDataColumn Caption="Block" MinWidth="140">
+                        <CellDisplayTemplate>
+                            @{ var row = (FieldRow)context.DataItem; }
+                            @if (row.ShowBlockSummary)
+                            {
+                                var expanded = context.Grid.IsDetailRowExpanded(context.VisibleIndex);
+                                var label = $"{(expanded ? "Hide" : "Show")} block summary for {row.Block.Name}";
+                                <DxButton Text="@row.Block.Name" IconCssClass="@(expanded ? "oi oi-chevron-bottom" : "oi oi-chevron-right")"
+                                          SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Text"
+                                          aria-expanded="@(expanded ? "true" : "false")" aria-label="@label" title="@label"
+                                          Click="@(() => ToggleSummary(context.Grid, context.VisibleIndex))" />
+                                @if (!row.Block.Active) { <small class="field-hint">Retired</small> }
+                            }
+                            else { <span class="continued-block">@row.Block.Name</span> }
+                        </CellDisplayTemplate>
+                    </DxGridDataColumn>
+                    <DxGridDataColumn Caption="Plant" Width="5rem"><CellDisplayTemplate>@(((FieldRow)context.DataItem).Plant?.PlantNo.ToString() ?? "—")</CellDisplayTemplate></DxGridDataColumn>
+                    <DxGridDataColumn Caption="Old / new"><CellDisplayTemplate>@(((FieldRow)context.DataItem).Plant is { } plant ? PlantType(plant) : "—")</CellDisplayTemplate></DxGridDataColumn>
+                    <DxGridDataColumn Caption="Previous leaves"><CellDisplayTemplate>@(((FieldRow)context.DataItem).Plant?.PreviousCount.ToString("0.##") ?? "—")</CellDisplayTemplate></DxGridDataColumn>
+                    <DxGridDataColumn Caption="Today’s leaves"><CellDisplayTemplate>@(((FieldRow)context.DataItem).Plant is { } plant ? Value(plant,"ToDaysLeafCount") : "—")</CellDisplayTemplate></DxGridDataColumn>
+                    <DxGridDataColumn Caption="Production"><CellDisplayTemplate>@(((FieldRow)context.DataItem).Plant is { } plant ? Value(plant,"Production") : "—")</CellDisplayTemplate></DxGridDataColumn>
+                    <DxGridDataColumn Caption="Action" Width="6rem"><CellDisplayTemplate>
+                        @{ var row = (FieldRow)context.DataItem; }
+                        @if (row.Plant is { } plant)
+                        {
+                            var label = plant.LeafId == 0 ? "Add observation" : Editable ? "Edit observation" : "View observation";
+                            <DxButton IconCssClass="@(plant.LeafId == 0 ? "oi oi-plus" : Editable ? "oi oi-pencil" : "oi oi-eye")"
+                                SizeMode="SizeMode.Small" CssClass="mg-grid-icon-button" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline"
+                                title="@label" aria-label="@($"{label} for {row.Block.Name}, plant {plant.PlantNo}")" Enabled="@(Editable || plant.LeafId > 0)" Click="@(() => Open(plant))" />
+                        }
+                    </CellDisplayTemplate></DxGridDataColumn>
+                </Columns>
+                <DetailRowTemplate Context="detail">
+                    @{ var row = (FieldRow)detail.DataItem; var block = row.Block; }
+                    <section class="block-summary">
+                        <h2>@block.Name · Block summary</h2>
+                        <p>@row.RecordedCount recorded · LER @Number(block.Ler) · SE @Number(block.Se)</p>
+                        <dl class="summary-values">
+                            @foreach (var item in block.Summary)
+                            {
+                                <div><dt>@SummaryLabel(item.Key)</dt><dd>@FormatSummary(item.Value)</dd></div>
+                            }
+                        </dl>
+                        @if (Editable && row.RecordedCount > 0)
+                        {
+                            <DxButton Text="Edit block recommendations" IconCssClass="oi oi-pencil" RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => OpenSummary(block))" />
+                        }
+                        @if (_sheet.History.Any(h => h.BlockId == block.Id))
+                        {
+                            <details class="field-history"><summary>Correction history</summary>
+                                @foreach (var h in _sheet.History.Where(h => h.BlockId == block.Id))
+                                {
+                                    <article><strong>@(h.PlantNo == 0 ? "Block summary" : $"Plant {h.PlantNo}") · @h.Actor</strong> · @h.AtUtc.ToString("dd MMM yyyy HH:mm") UTC
+                                        <p>@h.Reason</p><small>@HistoryText(h.Changes)</small></article>
+                                }
+                            </details>
+                        }
+                    </section>
+                </DetailRowTemplate>
+            </DxGrid>
+        </section>
+    }
+</main>
+
+@if (_summaryOpen)
+{
+    <DxPopup Visible="true" VisibleChanged="PopupChanged" HeaderText="@($"{Block?.Name} · Block recommendations")" Width="min(520px, 95vw)"
+             ShowFooter="true" ShowCloseButton="@(!_busy)" CloseOnOutsideClick="false" CloseOnEscape="@(!_busy)">
+        <BodyContentTemplate>
+            @if (_busy) { <AppLoadingPanel Text="Saving block recommendations…" /> }
+            <div class="plant-form">
+                <FieldCorrectionReason InputId="summary-reason" @bind-Text="_reason" Enabled="@(!_busy)" />
+                <label for="field-spray">Spray</label><DxTextBox InputId="field-spray" @bind-Text="_spray" MaxLength="3" />
+                <label for="field-oil">Oil rate</label><DxSpinEdit InputId="field-oil" @bind-Value="_oil" MinValue="0" Increment="0.1m" />
+                <label for="field-deleaf">Deleaf</label><DxTextBox InputId="field-deleaf" @bind-Text="_deleaf" MaxLength="20" />
+                @if (_error.Length > 0) { <p class="text-danger" role="alert">@_error</p> }
+            </div>
+        </BodyContentTemplate>
+        <FooterContentTemplate>
+            <div class="mg-field-dialog-actions">
+                <DxButton Text="Save correction" IconCssClass="icon icon-save" Enabled="@(!_busy && SummaryChanged && !string.IsNullOrWhiteSpace(_reason))" Click="SaveSummary" />
+                <DxButton Text="Cancel" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="RequestClose" />
+            </div>
+        </FooterContentTemplate>
+    </DxPopup>
+}
+@if (_plant is not null)
+{
+    <DxPopup Visible="true" VisibleChanged="PopupChanged" HeaderText="@($"{Block?.Name} · Plant {_plant.PlantNo}")"
+             Width="min(880px, 96vw)" MaxHeight="90vh" ShowFooter="true" Scrollable="true" CloseOnOutsideClick="false" CloseOnEscape="@(!_busy)" ShowCloseButton="@(!_busy)">
+        <BodyContentTemplate>
+            @if (_busy) { <AppLoadingPanel Text="Saving field correction…" /> }
+            <div class="plant-form">
+                @if (Editable) { <FieldCorrectionReason InputId="field-reason" @bind-Text="_reason" Enabled="@(!_busy)" /> }
+                @foreach (var group in BananaField.All.GroupBy(f => f.Group))
+                {
+                    <details open="@(group.Key is "Leaf counts" or "Production")"><summary>@group.Key</summary>
+                        <div class="field-inputs">
+                        @foreach (var f in group)
+                        {
+                            <div @key="f.Key" class="@(Changed(f) ? "changed-field" : "")">
+                                <label for="@("field-" + f.Key)">@f.Label</label>
+                                @if (f.Kind is "Plant" or "Thrips" or "Flag")
+                                {
+                                    <DxComboBox TData="Choice" TValue="string" Data="@Options(f)" TextFieldName="Label" ValueFieldName="Code"
+                                        InputId="@("field-" + f.Key)" Value="@Current(f)" ValueChanged="@((string? v) => Set(f,v))"
+                                        Enabled="@(Editable && !_busy)" NullText="Not recorded" />
+                                }
+                                else if (f.Kind == "Code")
+                                {
+                                    <DxTextBox InputId="@("field-" + f.Key)" Text="@Current(f)" TextChanged="@(v => Set(f,v))"
+                                        MaxLength="@((int)f.Max)" ReadOnly="@(!Editable || _busy)" BindValueMode="BindValueMode.OnInput" />
+                                }
+                                else if (f.Kind == "Text")
+                                {
+                                    <DxMemo InputId="@("field-" + f.Key)" Text="@Current(f)" TextChanged="@(v => Set(f,v))" Rows="3" MaxLength="1000"
+                                        ReadOnly="@(!Editable || _busy)" BindValueMode="BindValueMode.OnInput" />
+                                }
+                                else
+                                {
+                                    <DxSpinEdit TValue="decimal?" InputId="@("field-" + f.Key)" Value="@DecimalValue(f)" ValueChanged="@((decimal? v) => Set(f,v?.ToString(CultureInfo.InvariantCulture)))"
+                                        MinValue="@f.Min" MaxValue="@f.Max" Increment="@(f.Kind == "Decimal" ? 0.1m : 1m)"
+                                        ReadOnly="@(!Editable || _busy)" NullText="@(f.Optional ? "Not assessed" : "Enter value")"
+                                        ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
+                                }
+                                @if (Changed(f) && _plant.LeafId > 0) { <small>Was @Display(f, _plant.Values.GetValueOrDefault(f.Key))</small> }
+                            </div>
+                        }
+                        </div>
+                    </details>
+                }
+                <div class="leaf-results">
+                    <span>Previous leaves <b>@_plant.PreviousCount.ToString("0.##")</b></span>
+                    <span>Difference <b>@CompareMetric(_plant.Calculated.Difference,Preview.Difference)</b></span>
+                    <span>Gross sum <b>@CompareMetric(_plant.Calculated.GrossSum,Preview.GrossSum)</b></span>
+                    <span>CV × DL <b>@CompareMetric(_plant.Calculated.CVxDL,Preview.CVxDL)</b></span>
+                </div>
+                @if (Editable)
+                {
+                    <details><summary>Initial leaf emergence rate</summary><label for="initial-ler">Previous LER override for this block</label>
+                        <DxSpinEdit TValue="decimal?" InputId="initial-ler" @bind-Value="_previousLer" MinValue="0" Increment="0.1m"
+                            NullText="@($"Keep existing baseline ({Number(Block?.PreviousLer)})")" Enabled="@(!_busy)" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
+                    </details>
+                    @if (_sheet?.NextVisit is DateTime later)
+                    { <small>A later visit exists on @later.ToString("dd MMM yyyy"). Check its saved baseline if this correction affects leaf counts or LER.</small> }
+                }
+                @if (_error.Length > 0) { <p class="text-danger" role="alert">@_error</p> }
+            </div>
+        </BodyContentTemplate>
+        <FooterContentTemplate>
+            <div class="mg-field-dialog-actions">
+                @if (Editable) { <DxButton Text="@(_plant.LeafId == 0 ? "Add observation" : "Save correction")" IconCssClass="icon icon-save"
+                    Enabled="@(!_busy && CanSave)" Click="Save" /> }
+                <DxButton Text="@(Editable ? "Cancel" : "Close")" Enabled="@(!_busy)" RenderStyle="ButtonRenderStyle.Secondary" Click="RequestClose" />
+            </div>
+        </FooterContentTemplate>
+    </DxPopup>
+}
+<DxPopup @bind-Visible="_discard" HeaderText="Discard this correction?" Width="400px" ShowFooter="true" CloseOnOutsideClick="false">
+    <BodyContentTemplate>Your correction has unsaved changes.</BodyContentTemplate>
+    <FooterContentTemplate>
+        <div class="mg-field-dialog-actions">
+            <DxButton Text="Keep editing" RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => _discard = false)" />
+            <DxButton Text="Discard" RenderStyle="ButtonRenderStyle.Danger" Click="Close" />
+        </div>
+    </FooterContentTemplate>
+</DxPopup>
+
+@code {
+    private ConfirmDialog _confirmation = default!;
+}

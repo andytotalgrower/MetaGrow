@@ -7,11 +7,11 @@
 @inject ApiTokenService Tokens
 @inject AuthenticationStateProvider AuthenticationState
 @inject IToastNotificationService Toasts
-@inject IJSRuntime JS
 @inject ILogger<ActionLists> Logger
 
+<ConfirmDialog @ref="_confirmation" />
 <PageTitle>Actions list | MetaGrow</PageTitle>
-<NavigationLock ConfirmExternalNavigation="@Dirty" OnBeforeInternalNavigation="BeforeNavigation" />
+<NavigationLock OnBeforeInternalNavigation="BeforeNavigation" />
 <DxToastProvider Name="ActionListMessages" MaxToastCount="3" AnimationType="ToastAnimationType.Slide"
                  HorizontalAlignment="HorizontalAlignment.Right" StickToViewport="true"
                  DisplayTime="TimeSpan.FromSeconds(10)" Width="400px" />
@@ -98,6 +98,7 @@
 </div>
 
 @code {
+    private ConfirmDialog _confirmation = default!;
     private ActionListOptions? _options;
     private List<ActionListEntry>? _rows;
     private SaveActionListRequest? _draft;
@@ -143,7 +144,7 @@
         _rows = result.Actions;
         UsesDefaults = result.UsesSharedDefaults;
     }
-    private async Task<bool> Discard() => !_busy && (!Dirty || await JS.InvokeAsync<bool>("confirm", "Discard your unsaved action changes?"));
+    private async Task<bool> Discard() => !_busy && (!Dirty || await _confirmation.ShowAsync("Discard your unsaved action changes?", "Unsaved changes", "Discard", true));
     private async Task Refresh() { if (!await Discard()) return; _draft = null; await Load(); }
     private async Task SelectSurvey(int id)
     {
@@ -192,7 +193,7 @@
     private async Task Delete(ActionListEntry item)
     {
         if (item.UsageCount > 0 || !await Discard()) return;
-        if (!await JS.InvokeAsync<bool>("confirm", $"Delete '{item.ActionName}' from all categories and survey types sharing it? Actions used by surveys cannot be deleted.")) return;
+        if (!await _confirmation.ShowAsync($"Delete '{item.ActionName}' from all categories and survey types sharing it? Actions used by surveys cannot be deleted.", "Confirm deletion", "Delete", true)) return;
         _busy = true;
         try
         {
@@ -217,6 +218,6 @@
     });
     private async Task BeforeNavigation(Microsoft.AspNetCore.Components.Routing.LocationChangingContext context)
     {
-        if (_busy || Dirty && !await JS.InvokeAsync<bool>("confirm", "Discard your unsaved action changes?")) context.PreventNavigation();
+        if (_busy || Dirty && !await _confirmation.ShowAsync("Discard your unsaved action changes?", "Unsaved changes", "Discard", true)) context.PreventNavigation();
     }
 }

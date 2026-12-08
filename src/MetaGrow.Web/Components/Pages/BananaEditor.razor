@@ -30,6 +30,8 @@
                           RenderStyle="ButtonRenderStyle.Secondary" Click="BackToSurveys" />
                 <DxButton IconCssClass="oi oi-external-link" title="View report" aria-label="View report"
                           RenderStyle="ButtonRenderStyle.Secondary" Click="ViewReport" />
+                <DxButton Text="Field data" IconCssClass="oi oi-list" RenderStyle="ButtonRenderStyle.Secondary"
+                          Enabled="@(!_busy)" Click="OpenFieldData" />
                 @if (_editor.Survey.StatusId != MultiCropSurveyStatus.Complete)
                 {
                     <DxButton IconCssClass="oi oi-image" title="Survey images" aria-label="Survey images"
@@ -103,18 +105,23 @@
             }
 
             <div class="workflow-actions">
+                @if (_editor.Survey.StatusId == MultiCropSurveyStatus.AwaitingQa && _reviewer?.Agronomist?.StaffId == _editor.Survey.AgronomistId)
+                {
+                    <DxButton Text="QA email" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)"
+                              Click="@(() => OpenQaEmail(_editor.Survey.ModificationDate.Ticks))" />
+                }
                 <div>
                     @if (BackwardAction is not null)
                     {
                         <DxButton Text="@BackwardAction.Label" RenderStyle="ButtonRenderStyle.Secondary"
-                                  Enabled="@(!_busy)" Click="@(() => TransitionAsync(BackwardAction.Action))" />
+                                  Enabled="@(!_busy)" Click="@(() => ChooseTransition(BackwardAction.Action))" />
                     }
                 </div>
                 <div>
                     @if (ForwardAction is not null)
                     {
                         <DxButton Text="@ForwardAction.Label" RenderStyle="ButtonRenderStyle.Primary"
-                                  Enabled="@(!_busy && CanUseForwardAction)" Click="@(() => TransitionAsync(ForwardAction.Action))" />
+                                  Enabled="@(!_busy && CanUseForwardAction)" Click="@(() => ChooseTransition(ForwardAction.Action))" />
                     }
                 </div>
             </div>
@@ -281,7 +288,47 @@
 
 <SurveyDeletionRequestPopup @ref="_deletionPopup" />
 
+@if (_qaEmailOpen)
+{
+    <QaEmailDialog Kind="banana" SurveyId="SurveyId" ExistingVersion="_emailVersion" SubmitWorkflow="SubmitQa"
+                   WorkflowError="@(_success ? null : _message)" Closed="@(() => _qaEmailOpen = false)" />
+}
+<DxPopup @bind-Visible="_confirmFieldNavigation" HeaderText="Open field data?" Width="440px" ShowFooter="true" CloseOnOutsideClick="false">
+    <BodyContentTemplate>This survey has unsaved edits. Keep editing to save them, or discard them to open the plant observations.</BodyContentTemplate>
+    <FooterContentTemplate>
+        <div class="mg-field-dialog-actions">
+            <DxButton Text="Keep editing" Click="@(() => _confirmFieldNavigation = false)" />
+            <DxButton Text="Discard and open" RenderStyle="ButtonRenderStyle.Secondary" Click="NavigateToFields" />
+        </div>
+    </FooterContentTemplate>
+</DxPopup>
+
 @code {
+    private bool _qaEmailOpen;
+    private long? _emailVersion;
+    private MultiCropSurveyWorkflowAction _qaAction;
+
+    private void OpenQaEmail(long? version)
+    {
+        _emailVersion = version;
+        _qaEmailOpen = true;
+    }
+
+    private Task ChooseTransition(MultiCropSurveyWorkflowAction action)
+    {
+        if (action is not (MultiCropSurveyWorkflowAction.SubmitForQa or MultiCropSurveyWorkflowAction.ReturnToQa))
+            return TransitionAsync(action);
+        _qaAction = action;
+        OpenQaEmail(null);
+        return Task.CompletedTask;
+    }
+
+    // The mail endpoint rechecks the version returned by the successful workflow transition.
+    private async Task<long?> SubmitQa()
+    {
+        await TransitionAsync(_qaAction);
+        return _success && _editor?.Survey.StatusId == MultiCropSurveyStatus.AwaitingQa ? _editor.Survey.ModificationDate.Ticks : null;
+    }
     [Parameter] public int SurveyId { get; set; }
 
     private BananaSurveyEditorDto? _editor;
@@ -354,6 +401,7 @@
             var index = finding.SequenceNo is >= 1 and <= 6 ? finding.SequenceNo - 1 : -1;
             if (index >= 0) _keyFindings[index] = finding.KeyFinding;
         }
+        _savedEditorState = EditorState();
     }
 
     private async Task SaveAsync() => await SaveAsync(showSuccess: true);
@@ -495,6 +543,17 @@
 
     private void BackToSurveys() => Navigation.NavigateTo("/surveys/banana");
     private void ViewReport() => Navigation.NavigateTo($"/surveys/banana/{SurveyId}/report");
+    private string _savedEditorState = "";
+    private bool _confirmFieldNavigation;
+    // Leaf corrections have their own transaction. Opening the screen must never save or discard other edits implicitly.
+    private string EditorState() => System.Text.Json.JsonSerializer.Serialize(new
+        { _editor!.Survey, _editor.FingerCountExcludedBlockIds, Findings = _keyFindings });
+    private void OpenFieldData()
+    {
+        if (_savedEditorState != EditorState() || _qaHours != _editor!.Survey.QaHours) _confirmFieldNavigation = true;
+        else NavigateToFields();
+    }
+    private void NavigateToFields() => Navigation.NavigateTo($"/surveys/banana/{SurveyId}/field-data");
     private void EditImages() => Navigation.NavigateTo($"/surveys/banana/{SurveyId}/photos");
 
     private SurveyDeletionRequestPopup? _deletionPopup;

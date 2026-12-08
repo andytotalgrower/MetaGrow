@@ -1,0 +1,19 @@
+.banana-fields { display: grid; gap: 1rem; width: 100%; min-width: 0; }
+.field-card { background: var(--bs-body-bg, white); border: 1px solid var(--bs-border-color, #d9e1e6); border-radius: .65rem; padding: 1rem 1.2rem; min-width: 0; }
+.field-tools, .leaf-results { display: flex; gap: .65rem; align-items: center; flex-wrap: wrap; }
+.field-card p { margin: .4rem 0 .65rem; }
+.block-summary h2 { margin: 0; font-size: 1rem; }
+.continued-block { padding-inline-start: 1.5rem; }
+.plant-form { display: grid; gap: .65rem; }
+.plant-form summary, .field-history summary { cursor: pointer; font-weight: 600; padding: .4rem 0; }
+.field-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .65rem; padding: .5rem; }
+.field-inputs label { display: block; font-size: .86rem; margin-bottom: .2rem; }
+.changed-field { background: var(--bs-info-bg-subtle, #e1f3fa); border-radius: .3rem; padding: .25rem; }
+.field-inputs small, .plant-form small, .field-hint { font-size: .82rem; }
+.leaf-results { border-block: 1px solid var(--bs-border-color,#d9e1e6); padding: .6rem 0; }
+.field-history { margin-top: .7rem; }
+.field-history article { border-top: 1px solid var(--bs-border-color,#d9e1e6); padding: .5rem 0; }
+.field-history article p { margin: .15rem 0; }
+.summary-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .4rem; }
+.summary-values dt { font-size: .82rem; }
+.summary-values dd { margin: 0; }

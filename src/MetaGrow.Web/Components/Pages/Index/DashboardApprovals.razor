@@ -159,6 +159,20 @@
     private IReadOnlyList<PendingApproval> PendingApprovals => BuildPendingApprovals();
     private string ApprovalCountText => $"{PendingApprovals.Count} waiting";
 
+    internal Task ShowSubmittedDeletionAsync(MetaGrowSampleSurveyDeletionDto request)
+    {
+        // The popup calls this only after the signed-in user's own request has been saved.
+        request.IsRequestedByCurrentUser = true;
+        if (!CanListSurveyDeletion(request)) return Task.CompletedTask;
+        _sampleDeletionRequests.RemoveAll(item => item.Id == request.Id);
+        _sampleDeletionRequests.Add(request);
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private bool CanListSurveyDeletion(MetaGrowSampleSurveyDeletionDto request) =>
+        _canReviewSamples && request.Status == MetaGrowSampleSurveyDeletionStatus.Pending &&
+        (_canApproveOwnSampleDeletion || !IsOwnSampleRequest(request));
+
     protected override async Task OnInitializedAsync()
     {
         var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
@@ -214,9 +228,10 @@
                 var (deletions, deletionError) = await SampleSurveyDeletions.GetPendingAsync();
                 if (deletions is not null)
                 {
-                    _sampleDeletionRequests = deletions
-                        .Where(request => request.Status == MetaGrowSampleSurveyDeletionStatus.Pending)
-                        .Where(request => _canApproveOwnSampleDeletion || !IsOwnSampleRequest(request))
+                    // This list starts empty on refresh. Keep submissions made while the pending read was in flight.
+                    _sampleDeletionRequests = deletions.Concat(_sampleDeletionRequests)
+                        .DistinctBy(request => request.Id)
+                        .Where(CanListSurveyDeletion)
                         .ToList();
                 }
                 else

@@ -1,0 +1,49 @@
+@using System.Globalization
+@using ApiModels
+@* The template can contain historical values outside today's limits. Initialising an editor
+   must never write its coerced value back into a freshly loaded plant. *@
+<div class="reading-input" @onfocusin="StartEditing" @onpointerdown="StartEditing">
+    @if (Field.Numeric)
+    {
+        <DxSpinEdit TValue="decimal?" Enabled="@Enabled" InputId="@InputId" Value="@NumericValue"
+            ValueChanged="@((decimal? n) => UpdateValue(n?.ToString(CultureInfo.InvariantCulture) ?? ""))"
+            MinValue="@Limit(Field.Minimum)" MaxValue="@Limit(Field.Maximum)"
+            Increment="@(Field.Kind == "d2" ? .01m : Field.Kind == "d1" ? .1m : 1m)" NullText="Enter a value" />
+    }
+    else if (Field.Kind == "date")
+    {
+        <DxDateEdit T="DateTime?" Enabled="@Enabled" InputId="@InputId" Date="@DateValue" DisplayFormat="dd/MM/yyyy" Format="dd/MM/yyyy"
+            DateChanged="@((DateTime? d) => UpdateValue(d?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? ""))" />
+    }
+    else if (Field.Choices.Count > 0)
+    {
+        <DxComboBox Data="@Field.Choices" TData="MultiCropFieldChoice" TValue="string" TextFieldName="Label" ValueFieldName="Code"
+            Enabled="@Enabled" InputId="@InputId" Value="@Value" ValueChanged="UpdateValue" />
+    }
+    else
+    {
+        <DxMemo Enabled="@Enabled" InputId="@InputId" Text="@Value" TextChanged="UpdateValue" BindValueMode="BindValueMode.OnInput" MaxLength="@(Field.Id == 0 ? 1000 : 100)" Rows="2" />
+    }
+    @if (Field.Numeric && (Field.Minimum.HasValue || Field.Maximum.HasValue))
+    {
+        <small>@(Field.Minimum.HasValue && Field.Maximum.HasValue ? $"Range {Field.Minimum}–{Field.Maximum}" :
+            Field.Minimum.HasValue ? $"Minimum {Field.Minimum}" : $"Maximum {Field.Maximum}")</small>
+    }
+    @if (!string.IsNullOrWhiteSpace(Field.Scale)) { <small>@Field.Scale</small> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public MultiCropFieldDefinition Field { get; set; } = default!;
+    [Parameter, EditorRequired] public string InputId { get; set; } = "";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public bool Enabled { get; set; } = true;
+    private bool _interacted;
+    private void StartEditing() => _interacted = true;
+    private Task UpdateValue(string? value) => Enabled && _interacted
+        ? ValueChanged.InvokeAsync(value ?? "") : Task.CompletedTask;
+
+    private decimal? NumericValue => decimal.TryParse(Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n : null;
+    private DateTime? DateValue => DateTime.TryParse(Value, CultureInfo.GetCultureInfo("en-AU"), DateTimeStyles.None, out var d) ? d : null;
+    private static decimal? Limit(double? value) => value is { } v && v < (double)decimal.MaxValue && v > (double)decimal.MinValue ? (decimal)v : null;
+}

@@ -368,17 +368,28 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
         if (user?.EmailConfirmed == true && user.Email is not null) addresses.Add(user.Email);
         var active = await _tgs.GetActiveTgsStaff() ?? [];
         var acting = active.Where(person => addresses.Contains(person.Email ?? "", StringComparer.OrdinalIgnoreCase)).ToList();
+        return PeerQaMessage(source.Survey.AgronomistId, document, actor.Id, addresses, acting, await Contributors(_database, document.Id));
+    }
+
+    internal sealed record Contributor(string ActorId, string Actor);
+
+    internal static Task<List<Contributor>> Contributors(ApplicationDbContext database, Guid revisionId) =>
+        database.SoilReportAudits.AsNoTracking()
+            .Where(item => item.RevisionId == revisionId && (item.Action == "edit" || item.Action == "submit" || item.Action == "carry-review"))
+            .Select(item => new Contributor(item.ActorId, item.Actor)).ToListAsync();
+
+    // The email picker and the actual sign-off must agree about independence for this revision.
+    internal static string PeerQaMessage(int ownerId, SoilReportDocument document, string userId, List<string> addresses,
+        List<ApiModels.Staff> acting, List<Contributor> contributors)
+    {
         if (acting.Count != 1) return "Your confirmed email address must match one active agronomist record to complete QA.";
-        if (acting.Any(person => person.StaffId == source.Survey.AgronomistId))
+        if (acting.Any(person => person.StaffId == ownerId))
             return "Another agronomist must QA this report. The survey agronomist cannot approve their own report.";
-        if (document.SampleMatches.Concat(document.Tissue.Matches).Any(match => match.ConfirmedById == actor.Id
+        if (document.SampleMatches.Concat(document.Tissue.Matches).Any(match => match.ConfirmedById == userId
             || match.ConfirmedBy.Length > 0 && addresses.Contains(match.ConfirmedBy, StringComparer.OrdinalIgnoreCase)))
             return "Another agronomist must QA this revision because you confirmed its sample matches.";
         // Peer QA also excludes a different agronomist who prepared or submitted this exact revision, including administrators.
-        var contributors = await _database.SoilReportAudits.AsNoTracking()
-            .Where(item => item.RevisionId == document.Id && (item.Action == "edit" || item.Action == "submit" || item.Action == "carry-review"))
-            .Select(item => new { item.ActorId, item.Actor }).ToListAsync();
-        if (contributors.Any(item => item.ActorId == actor.Id || addresses.Contains(item.Actor, StringComparer.OrdinalIgnoreCase)))
+        if (contributors.Any(item => item.ActorId == userId || addresses.Contains(item.Actor, StringComparer.OrdinalIgnoreCase)))
             return "Another agronomist must QA this revision because you prepared or submitted it.";
         return "";
     }

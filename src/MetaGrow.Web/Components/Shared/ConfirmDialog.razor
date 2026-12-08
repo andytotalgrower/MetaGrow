@@ -1,9 +1,10 @@
+@implements IDisposable
 @* Reusable styled confirmation dialog (replaces browser confirm()). Await ShowAsync(...) to get the user's choice. *@
 
-<DxPopup @bind-Visible="_visible" ShowFooter="true" HeaderText="@_title"
+<DxPopup Visible="@_visible" VisibleChanged="VisibilityChanged" ShowFooter="true" HeaderText="@_title"
          AllowDrag="true"
          ShowCloseButton="false" CloseOnOutsideClick="false" CloseOnEscape="true"
-         Width="440px" Closed="OnClosed">
+         Width="min(440px, 96vw)">
     <BodyContentTemplate>
         <div class="confirm-body">
             <span class="confirm-icon @(_danger ? "confirm-icon-danger" : "confirm-icon-info")" aria-hidden="true">
@@ -31,7 +32,7 @@
     private TaskCompletionSource<bool>? _tcs;
 
     /// <summary>Shows the dialog and completes with true when confirmed, false when cancelled.</summary>
-    public Task<bool> ShowAsync(string message, string title = "Confirm", string confirmText = "Confirm", bool danger = false)
+    public virtual Task<bool> ShowAsync(string message, string title = "Confirm", string confirmText = "Confirm", bool danger = false)
     {
         _tcs?.TrySetResult(false);
         _tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -50,9 +51,11 @@
         _tcs?.TrySetResult(result);
     }
 
-    private void OnClosed()
+    // Resolve Escape immediately. A delayed Closed event could otherwise cancel a subsequent confirmation.
+    private void VisibilityChanged(bool visible)
     {
-        // Covers Escape key: resolve as cancelled if still pending.
-        _tcs?.TrySetResult(false);
+        if (!visible) Close(false);
     }
+
+    public void Dispose() => _tcs?.TrySetResult(false);
 }

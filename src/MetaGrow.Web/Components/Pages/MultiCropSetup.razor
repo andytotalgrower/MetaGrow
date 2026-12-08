@@ -7,11 +7,11 @@
 @inject ITgsApiService Api
 @inject ApiTokenService Tokens
 @inject AuthenticationStateProvider AuthenticationState
-@inject IJSRuntime JS
 @inject ILogger<MultiCropSetup> Logger
 
+<ConfirmDialog @ref="_confirmation" />
 <PageTitle>Multi-crop survey setup | MetaGrow</PageTitle>
-<NavigationLock ConfirmExternalNavigation="@Dirty" OnBeforeInternalNavigation="BeforeNavigation" />
+<NavigationLock OnBeforeInternalNavigation="BeforeNavigation" />
 
 <div class="setup-page">
     <header class="setup-header">
@@ -176,6 +176,7 @@
 </div>
 
 @code {
+    private ConfirmDialog _confirmation = default!;
     private static readonly KeyValuePair<string, string>[] Tabs = [new("types", "Survey types"), new("parameters", "Shared parameters"), new("products", "Spray products")];
     private MultiCropSetupCatalogue? _catalogue;
     private object? _draft;
@@ -243,7 +244,7 @@
         _message = e is InvalidOperationException or TokenRefreshUnavailableException ? e.Message : "Survey setup could not be updated. Please try again.";
         _error = true;
     }
-    private async Task<bool> Discard() => !_busy && (!Dirty || await JS.InvokeAsync<bool>("confirm", "Discard your unsaved setup changes?"));
+    private async Task<bool> Discard() => !_busy && (!Dirty || await _confirmation.ShowAsync("Discard your unsaved setup changes?", "Unsaved changes", "Discard", true));
     private void ClearDraft() { _draft = null; _cloneSource = 0; }
     private async Task Cancel() { if (await Discard()) ClearDraft(); }
     private void DraftChanged() => StateHasChanged();
@@ -312,7 +313,7 @@
     }
     private async Task Delete(string section, int id, string name)
     {
-        if (!await Discard() || !await JS.InvokeAsync<bool>("confirm", $"Delete {name}? Records required by saved surveys cannot be deleted.")) return;
+        if (!await Discard() || !await _confirmation.ShowAsync($"Delete {name}? Records required by saved surveys cannot be deleted.", "Confirm deletion", "Delete", true)) return;
         _busy = true;
         try
         {
@@ -350,6 +351,6 @@
     }
     private async Task BeforeNavigation(Microsoft.AspNetCore.Components.Routing.LocationChangingContext context)
     {
-        if (_busy || Dirty && !await JS.InvokeAsync<bool>("confirm", "Discard your unsaved setup changes?")) context.PreventNavigation();
+        if (_busy || Dirty && !await _confirmation.ShowAsync("Discard your unsaved setup changes?", "Unsaved changes", "Discard", true)) context.PreventNavigation();
     }
 }

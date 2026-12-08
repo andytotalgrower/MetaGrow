@@ -12,6 +12,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<SoilReportRevision> SoilReportRevisions => Set<SoilReportRevision>();
     public DbSet<SoilReportAudit> SoilReportAudits => Set<SoilReportAudit>();
     public DbSet<SoilReportDelivery> SoilReportDeliveries => Set<SoilReportDelivery>();
+    public DbSet<QaEmailReceipt> QaEmailReceipts => Set<QaEmailReceipt>();
     public DbSet<ReportReminderSchedule> ReportReminderSchedules => Set<ReportReminderSchedule>();
     public DbSet<ReportReminderRun> ReportReminderRuns => Set<ReportReminderRun>();
     public DbSet<ReportReminderRecipient> ReportReminderRecipients => Set<ReportReminderRecipient>();
@@ -30,6 +31,16 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         SoilReportDefinitionMapping.Configure(builder);
         SoilReportMapping.Configure(builder);
         ReportReminderMapping.Configure(builder);
+        builder.Entity<QaEmailReceipt>(entity =>
+        {
+            // Claim the submission before contacting Graph, including across multiple API instances.
+            entity.HasKey(row => new { row.Kind, row.SurveyId, row.Version });
+            entity.Property(row => row.Kind).HasMaxLength(12);
+            entity.Property(row => row.SenderId).HasMaxLength(450);
+            entity.Property(row => row.RecipientId).HasMaxLength(450);
+            entity.Property(row => row.RecipientEmail).HasMaxLength(256);
+            entity.Property(row => row.Outcome).HasMaxLength(16).IsConcurrencyToken();
+        });
         // Defaults are shared by template while personal overrides remain in Identity's existing tokens.
         builder.Entity<SoilReportSectionDefault>(entity =>
         {

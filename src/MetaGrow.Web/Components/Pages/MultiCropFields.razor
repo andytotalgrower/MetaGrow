@@ -1,0 +1,215 @@
+@page "/surveys/multicrop/{SurveyId:int}/field-data"
+@using ApiModels
+@using ApiModels.MetaGrow
+@using Metagen.Shared.Services
+@using MetaGrow.Web.Services
+@attribute [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist)]
+@inject ITgsApiService Api
+@inject ApiTokenService Tokens
+@inject AuthenticationStateProvider Authentication
+@inject NavigationManager Navigation
+@inject IToastNotificationService Toasts
+@inject IJSRuntime JS
+
+<ConfirmDialog @ref="_confirmation" />
+<PageTitle>Multi-Crop Field Data | MetaGrow</PageTitle>
+<NavigationLock OnBeforeInternalNavigation="BeforeNavigation" />
+<DxToastProvider Name="MultiCropFieldMessages" MaxToastCount="3" StickToViewport="true" HorizontalAlignment="HorizontalAlignment.Right" />
+<main class="observations">
+    <WorkAreaHeader Title="Multi-Crop Field Data" Eyebrow="@($"Multi-crop survey {SurveyId}")"
+        Description="@(_sheet is null ? "" : $"{_sheet.PropertyName} · {_sheet.ApplicationName} · {_sheet.SurveyDate:dd MMM yyyy} · {MultiCropSurveyStatus.Name(_sheet.StatusId)}")">
+        <div class="actions">
+            <DxButton Text="Refresh" IconCssClass="oi oi-reload" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_loading && !_busy)" Click="@(() => GuardPlant(Load))" />
+            <DxButton Text="Survey editor" IconCssClass="oi oi-arrow-left" RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => Navigation.NavigateTo($"/surveys/multicrop/{SurveyId}/edit"))" />
+            <DxButton Text="View report" IconCssClass="oi oi-external-link" RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => Navigation.NavigateTo($"/surveys/multicrop/{SurveyId}/report"))" />
+        </div>
+    </WorkAreaHeader>
+    @if (_loading) { <AppLoadingPanel Text="Loading multi-crop field data…" /> }
+    else if (_sheet is null) { <section class="field-card" role="alert">@_loadError</section> }
+    else
+    {
+        <div class="actions view-switch" role="group" aria-label="Field data view">
+            <DxButton Text="Plant view" aria-pressed="@_plantView" RenderStyle="@(_plantView ? ButtonRenderStyle.Primary : ButtonRenderStyle.Secondary)"
+                Enabled="@(!_busy)" Click="@(() => _plantView = true)" />
+            <DxButton Text="All readings" aria-pressed="@(!_plantView)" RenderStyle="@(!_plantView ? ButtonRenderStyle.Primary : ButtonRenderStyle.Secondary)"
+                Enabled="@(!_busy)" Click="@(() => GuardPlant(() => { _plantView = false; }))" />
+        </div>
+        @if (!Editable) { <p class="hint">Field data is read-only. Return the survey to In progress in the survey editor to make corrections.</p> }
+        @if (_plantView)
+        {
+            @if (_plant is { } plant)
+            {
+                var position = CurrentPosition;
+                var plants = _positions.Where(p => p.Block.Id == plant.Block.Id).Select(p => p.Number).ToList();
+                <section class="field-card plant-nav">
+                    <div><label for="plant-block">Block</label>
+                        <DxComboBox Data="@_plantBlocks" TData="MultiCropFieldBlock" TValue="int" TextFieldName="Name" ValueFieldName="Id"
+                            InputId="plant-block" Enabled="@(!_busy)" Value="@plant.Block.Id" ValueChanged="@((int id) => GoTo(_positions.First(p => p.Block.Id == id)))"
+                            AllowUserInput="true" SearchMode="ListSearchMode.AutoSearch" SearchFilterCondition="ListSearchFilterCondition.Contains" /></div>
+                    <div><label for="plant-number">Plant (@(plants.IndexOf(plant.PlantNo) + 1) of @plants.Count)</label>
+                        <DxComboBox Data="@plants" TData="int" TValue="int" InputId="plant-number" Enabled="@(!_busy)" Value="@plant.PlantNo"
+                            ValueChanged="@((int n) => GoTo(_positions.First(p => p.Block.Id == plant.Block.Id && p.Number == n)))" /></div>
+                    <div class="actions">
+                        <DxButton Text="Previous" IconCssClass="oi oi-chevron-left" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && position > 0)" Click="@(() => GoTo(_positions[position - 1]))" />
+                        <DxButton Text="Next" IconCssClass="oi oi-chevron-right" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && position + 1 < _positions.Count)" Click="@(() => GoTo(_positions[position + 1]))" />
+                    </div>
+                </section>
+                @foreach (var group in plant.Rows.GroupBy(r => new { r.Field.GroupId, r.Field.GroupName, r.Field.BlockWide }))
+                {
+                    var options = group.Where(r => !r.Visible).Select(r => r.Field).ToList();
+                    if (!Editable && group.All(r => !r.Visible)) continue;
+                    <section class="field-card plant-group" @key="(plant,group.Key)">
+                        <header><h2>@group.Key.GroupName</h2>
+                            @if (group.Key.BlockWide) { <span class="scope">Whole block</span> }
+                        </header>
+                        <div class="plant-fields">
+                        @foreach (var row in group.Where(r => r.Visible))
+                        {
+                            var field = row.Field;
+                            <div class="plant-field @(row.Changed ? "changed" : "")" @key="row">
+                                <div class="field-label"><label for="@row.InputId">
+                                    @if (!string.IsNullOrEmpty(field.FieldCode)) { <strong>@field.FieldCode</strong> }
+                                    @field.Name</label>
+                                    @if (Editable && row.Saved is not null)
+                                    {
+                                        var action = row.Remove ? "Undo removal" : "Mark for removal";
+                                        <DxButton IconCssClass="@(row.Remove ? "oi oi-action-undo" : "oi oi-trash")" title="@action" aria-label="@($"{action}: {field.Name}")"
+                                            SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline"
+                                            Enabled="@(!_busy)" Click="@(() => row.Remove = !row.Remove)" />
+                                    }
+                                </div>
+                                @if (row.EarlierGrowth) { <small>Earlier reading · Plant @row.StoragePlantNo</small> }
+                                else if (field.BlockWide) { <small>Current whole-block reading</small> }
+                                @if (row.Remove) { <small>Marked for removal · @field.Display(row.Original)</small> }
+                                else if (Editable)
+                                {
+                                    <MultiCropReadingInput Field="@field" InputId="@row.InputId" @bind-Value="row.Value" Enabled="@(!_busy)" />
+                                    @if (row.Changed) { <small>Previously @field.Display(row.Original)</small> }
+                                    @if (row.Changed && string.IsNullOrWhiteSpace(row.Value)) { <small>Enter a reading or mark it for removal.</small> }
+                                }
+                                else { <span id="@row.InputId" tabindex="-1">@field.Display(row.Value)</span> }
+                            </div>
+                        }
+                        </div>
+                        @if (Editable && options.Count > 0)
+                        {
+                            <DxComboBox Data="@options" TData="MultiCropFieldDefinition" TValue="int?" TextFieldName="Name" ValueFieldName="Id"
+                                NullText="Add measurement…" aria-label="@($"Add measurement to {group.Key.GroupName}")" Enabled="@(!_busy)"
+                                AllowUserInput="true" SearchMode="ListSearchMode.AutoSearch" SearchFilterCondition="ListSearchFilterCondition.Contains"
+                                Value="@((int?)null)" ValueChanged="@((int? id) => { var row = group.FirstOrDefault(r => r.Field.Id == id); if (row is not null) { row.Visible = true; _focusInput = row.InputId; } })" />
+                        }
+                    </section>
+                }
+                @if (Editable)
+                {
+                    @if (_busy) { <AppLoadingPanel Text="Saving plant changes…" /> }
+                    <section class="field-card">
+                        <FieldCorrectionReason @key="plant" InputId="plant-reason" @bind-Text="plant.Reason" Enabled="@(!_busy)" />
+                    </section>
+                    <div class="field-card plant-save actions">
+                        @if (_plantError.Length > 0) { <span role="alert" class="text-danger">@_plantError</span> }
+                        <span class="hint">@plant.Block.Name · Plant @plant.PlantNo · @plant.Rows.Count(r => r.Changed) changed</span>
+                        <DxButton Text="Cancel" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && plant.Dirty)" Click="@(() => GoTo(_positions[position]))" />
+                        <DxButton Text="Save changes" IconCssClass="icon icon-save" Enabled="@(!_busy && plant.CanSave)" Click="SavePlant" />
+                    </div>
+                }
+            }
+            else { <section class="field-card">No plants are configured or recorded for this survey.</section> }
+        }
+        else
+        {
+        <section class="field-card">
+            <div class="filter-bar">
+                <div><label for="reading-block-filter">Block</label>
+                    <DxComboBox Data="@_sheet.Blocks" TData="MultiCropFieldBlock" TValue="int?" TextFieldName="Name" ValueFieldName="Id"
+                        InputId="reading-block-filter" @bind-Value="_filterBlock" @bind-Value:after="Filter" NullText="All blocks" AllowUserInput="true"
+                        ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" SearchMode="ListSearchMode.AutoSearch" SearchFilterCondition="ListSearchFilterCondition.Contains" /></div>
+                <div><label for="reading-search">Find a measurement</label>
+                    <DxTextBox InputId="reading-search" NullText="Block, group or field name" @bind-Text="_search" @bind-Text:after="Filter" BindValueMode="BindValueMode.OnDelayedInput"
+                        ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" /></div>
+                @if (Editable)
+                {
+                    <DxButton Text="Add observation" IconCssClass="oi oi-plus" Enabled="@(AddBlocks.Count > 0)" Click="@(() => Add())" />
+                }
+            </div>
+
+            <DxGrid Data="@_visibleLines" KeyFieldName="@nameof(FieldLine.Key)" PageSize="25" TextWrapEnabled="true" HighlightRowOnHover="true">
+                <Columns>
+                    <DxGridDataColumn FieldName="BlockName" Caption="Block" MinWidth="95" />
+                    <DxGridDataColumn FieldName="GroupName" Caption="Group" MinWidth="85" />
+                    <DxGridDataColumn FieldName="FieldName" Caption="Measurement" MinWidth="110" />
+                    <DxGridDataColumn Caption="Readings" Width="48%">
+                        <CellDisplayTemplate>
+                            @{ var line = (FieldLine)context.DataItem; }
+                            <div class="readings">
+                                @foreach (var reading in line.Readings)
+                                {
+                                    var position = line.PositionLabel(reading);
+                                    var label = $"{(Editable ? "Edit" : "View")} {line.Field!.Name}, {line.Block.Name}, {position} (recorded at plant {reading.PlantNo})";
+                                    <DxButton Text="@line.ReadingLabel(reading)" title="@label" aria-label="@($"{label}: {line.Field.Display(reading.Value)}")"
+                                        IconCssClass="@(Editable ? "oi oi-pencil" : "oi oi-eye")" SizeMode="SizeMode.Small"
+                                        RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline" Click="@(() => ShowReading(line, reading))" />
+                                }
+                                @if (line.Field is null) { <span class="hint">No observations recorded</span> }
+                                @if (Editable && line.CanAdd)
+                                {
+                                    var label = $"Add {line.Field?.Name ?? "observation"} to {line.Block.Name}";
+                                    <DxButton IconCssClass="oi oi-plus" title="@label" aria-label="@label" SizeMode="SizeMode.Small" CssClass="mg-grid-icon-button"
+                                        RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline" Click="@(() => Add(line.Block.Id,line.Field?.Id))" />
+                                }
+                            </div>
+                        </CellDisplayTemplate>
+                    </DxGridDataColumn>
+                </Columns>
+            </DxGrid>
+        </section>
+        }
+        @if (_sheet.History.Any(h => _plantView ? h.BlockId == _plant?.Block.Id && (h.BlockWide || h.PlantNo == _plant.PlantNo) : !_filterBlock.HasValue || h.BlockId == _filterBlock))
+        {
+            <details class="field-card history"><summary>Correction history</summary>
+                @foreach (var h in _sheet.History.Where(h => _plantView ? h.BlockId == _plant?.Block.Id && (h.BlockWide || h.PlantNo == _plant.PlantNo) : !_filterBlock.HasValue || h.BlockId == _filterBlock))
+                {
+                    <article><strong>@(_sheet.Blocks.Find(b => b.Id == h.BlockId)?.Name) · @(h.BlockWide ? "Whole block" : $"Plant {h.PlantNo}") · @h.FieldName</strong>
+                        <div>@h.Operation · @(h.OldValue ?? "—") → @(h.NewValue ?? "—")</div>
+                        <small>@h.Actor · @h.AtUtc.ToString("dd MMM yyyy HH:mm") UTC · @h.Reason</small></article>
+                }
+            </details>
+        }
+    }
+</main>
+
+@if (_open)
+{
+    <DxPopup @bind-Visible="_open" HeaderText="Add observation" Width="min(540px, 96vw)" MaxHeight="90vh" Scrollable="true" ShowFooter="true">
+        <BodyContentTemplate>
+            <div class="reading-form">
+                <label for="reading-block">Block</label>
+                <DxComboBox Data="@AddBlocks" TData="MultiCropFieldBlock" TValue="int?" TextFieldName="Name" ValueFieldName="Id"
+                    InputId="reading-block" Value="_blockId" ValueChanged="SelectBlock" NullText="Choose a block" AllowUserInput="true" SearchMode="ListSearchMode.AutoSearch" SearchFilterCondition="ListSearchFilterCondition.Contains" />
+                <label for="reading-field">Measurement</label>
+                <DxComboBox Data="@AddFields" TData="MultiCropFieldDefinition" TValue="int?" TextFieldName="PickerName" ValueFieldName="Id"
+                    InputId="reading-field" Value="_fieldId" ValueChanged="SelectField" NullText="Find a measurement" AllowUserInput="true"
+                    SearchMode="ListSearchMode.AutoSearch" SearchFilterCondition="ListSearchFilterCondition.Contains" />
+                @if (Field is not null && Block is not null)
+                {
+                    @if (_plantNo is null) { <p class="hint">All positions have a reading for this measurement. Open a saved reading in the grid to edit it.</p> }
+                    else if (Field.BlockWide) { <strong>Whole block</strong> }
+                    else
+                    {
+                        <label for="reading-plant">Plant</label>
+                        <DxComboBox Data="@PlantOptions" TData="int" TValue="int?" InputId="reading-plant" @bind-Value="_plantNo" />
+                    }
+                }
+            </div>
+        </BodyContentTemplate>
+        <FooterContentTemplate><div class="mg-field-dialog-actions">
+            <DxButton Text="Cancel" RenderStyle="ButtonRenderStyle.Secondary" Click="Close" />
+            <DxButton Text="Open in Plant view" IconCssClass="oi oi-arrow-right" Enabled="@(_plantNo.HasValue && Field is not null)" Click="OpenNewPlantReading" />
+        </div></FooterContentTemplate>
+    </DxPopup>
+}
+
+
+@code {
+    private ConfirmDialog _confirmation = default!;
+}

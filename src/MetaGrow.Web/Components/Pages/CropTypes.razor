@@ -8,10 +8,10 @@
 @inject ApiTokenService ApiTokens
 @inject AuthenticationStateProvider AuthenticationState
 @inject ILogger<CropTypes> Logger
-@inject IJSRuntime JS
 
+<ConfirmDialog @ref="_confirmation" />
 <PageTitle>Crop types | MetaGrow</PageTitle>
-<NavigationLock ConfirmExternalNavigation="@HasUnsavedChanges" OnBeforeInternalNavigation="BeforeNavigation" />
+<NavigationLock OnBeforeInternalNavigation="BeforeNavigation" />
 
 <div class="crop-types-page">
     <header>
@@ -133,6 +133,7 @@
 </div>
 
 @code {
+    private ConfirmDialog _confirmation = default!;
     private List<CropType> _crops = [];
     private readonly HashSet<int> _expanded = [];
     private CropType? _editor;
@@ -197,7 +198,7 @@
     {
         if (!HasUnsavedChanges) return true;
         _confirmingSelection = true;
-        try { return await JS.InvokeAsync<bool>("confirm", "Discard unsaved crop changes and switch to the selected crop?"); }
+        try { return await _confirmation.ShowAsync("Discard unsaved crop changes and switch to the selected crop?", "Unsaved changes", "Discard", true); }
         finally { _confirmingSelection = false; }
     }
     private void Cancel() { if (_busy) return; ClearReview(); _editor = null; _confirmDelete = false; _message = null; }

@@ -48,6 +48,11 @@
             @* The online AI draft must be saved before QA can act on the corresponding immutable content. *@
             @if (current.Status == "Ready for QA") { <DxButton IconCssClass="oi oi-data-transfer-upload" aria-label="Submit for peer QA" title="@(_automaticActionDraft is null ? "Submit for peer QA" : "Review and save the key action draft before submitting for QA")" Enabled="@(!_busy && _recommendationSession is null && _automaticActionDraft is null)" Click="@(() => StartWorkflow("submit"))" /> }
             @if (current.Status == "Awaiting QA") { <DxButton IconCssClass="oi oi-circle-check" aria-label="Approve QA" Enabled="@(!_busy && _workspace.CanApprove && _recommendationSession is null && _automaticActionDraft is null)" title="@(_automaticActionDraft is null ? $"Approve QA — {_workspace.ApprovalMessage}" : "Review and save the key action draft before QA; the new revision will need resubmission")" Click="@(() => StartWorkflow("approve"))" /> }
+            @if (current.Status == "Awaiting QA")
+            {
+                <DxButton IconCssClass="oi oi-envelope-closed" aria-label="QA email" title="QA email"
+                          RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => OpenQaEmail(_workspace.Settings.Version))" />
+            }
             @if (current.Status != "Editing") { <DxButton IconCssClass="oi oi-action-undo" aria-label="Return to editing" title="Return to editing" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && _recommendationSession is null)" Click="@(() => StartWorkflow("return"))" /> }
             @if (current.Status == "Approved")
             {
@@ -202,10 +207,17 @@
     <FooterContentTemplate Context="editFooter"><div class="editor-footer">@if (_busy) { <AppLoadingPanel Text="Saving revision…" /> }<DxButton Text="Save changes" Enabled="@(!_busy && _recommendationSession is null)" Click="Save" /><DxButton Text="Cancel" Enabled="@(!_busy && _recommendationSession is null)" RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => _editing = false)" /></div></FooterContentTemplate>
 </DxPopup>
 
+@if (_qaEmailOpen)
+{
+    <QaEmailDialog Kind="soil" SurveyId="SurveyId" ExistingVersion="_emailVersion" SubmitWorkflow="SubmitQa"
+                  CanSubmit="_previewConfirmed" WorkflowError="@_error" Closed="@(() => _qaEmailOpen = false)">
+        <DxCheckBox @bind-Checked="_previewConfirmed">I have checked the saved report and it is ready for peer QA.</DxCheckBox>
+        <label class="mt-2">Review note</label><DxMemo @bind-Text="_workflow.Note" Rows="3" BindValueMode="BindValueMode.OnInput" />
+    </QaEmailDialog>
+}
 <DxPopup @bind-Visible="_workflowVisible" HeaderText="@WorkflowTitle" Width="560px" ShowFooter="true" CloseOnOutsideClick="false" CloseOnEscape="@(!_busy)" ShowCloseButton="@(!_busy)">
     <BodyContentTemplate Context="workflowBody">
         <p>@(_workflow.Action == "return" ? "This creates an editable revision. Existing approved versions remain in history." : "QA applies to this exact revision, including its inputs, definitions and recommendations. The survey agronomist and anyone who prepared or submitted this revision cannot approve its QA.")</p>
-        @if (_workflow.Action == "submit") { <DxCheckBox @bind-Checked="_previewConfirmed">I have checked the saved report and it is ready for peer QA.</DxCheckBox> }
         @if (_workflow.Action == "approve") { <label>QA time (hours)</label><DxSpinEdit @bind-Value="_workflow.QaHours" MinValue="0.01" MaxValue="24" Increment="0.25" /> }
         <label>Review note / reason</label><DxMemo @bind-Text="_workflow.Note" Rows="4" BindValueMode="BindValueMode.OnInput" />
         @if (_error.Length > 0) { <p class="error" role="alert">@_error</p> }
@@ -585,7 +597,23 @@
         await FillMissingKeyActions();
         Success("Recommendations saved — review the updated report before peer QA");
     });
-    private void StartWorkflow(string action) { _rateGroupingBatch = null; _error = ""; _previewConfirmed = false; _workflow = new() { Action = action, ExpectedRevisionId = _workspace!.Document!.Id, ExpectedVersion = _workspace.Settings.Version, QaHours = .25 }; _workflowVisible = true; }
+    private bool _qaEmailOpen;
+    private long? _emailVersion;
+    private void OpenQaEmail(long? version) { _emailVersion = version; _qaEmailOpen = true; }
+    private void StartWorkflow(string action)
+    {
+        _rateGroupingBatch = null; _error = ""; _previewConfirmed = false;
+        _workflow = new() { Action = action, ExpectedRevisionId = _workspace!.Document!.Id, ExpectedVersion = _workspace.Settings.Version, QaHours = .25 };
+        if (action == "submit") OpenQaEmail(null);
+        else _workflowVisible = true;
+    }
+
+    // Mail can only follow the submitted revision, even when the report was edited in another browser.
+    private async Task<long?> SubmitQa()
+    {
+        await Transition();
+        return _workspace?.Document?.Status == "Awaiting QA" && _error.Length == 0 ? _workspace.Settings.Version : null;
+    }
     private async Task Transition() => await Run(async () => { _workflow.PreviewConfirmed = _previewConfirmed; _workspace = await _api.Transition(SurveyId, _workflow); _workflowVisible = false; await FillMissingKeyActions(); Success("Report workflow updated"); });
     private async Task History() => await Run(async () => { _history = await _api.History(SurveyId); _revisions = await _api.Revisions(SurveyId); _historyVisible = true; });
     private async Task SetDelivery()

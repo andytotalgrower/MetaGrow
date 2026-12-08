@@ -79,6 +79,16 @@ select, textarea) {
     background-color: var(--mg-surface);
 }
 
+/* Survey editor popups share the same action spacing, including when buttons wrap. */
+.mg-field-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    flex-wrap: wrap;
+    width: 100%;
+    gap: .75rem;
+}
+
 /* The branded hero stays dark in either scheme, so its links/eyebrow always need light ink. */
 .mg-hero { --mg-link: #a7dfff; }
 

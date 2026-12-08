@@ -9,6 +9,10 @@ namespace MetaGrow.Web.Services;
 public sealed class SoilReportApiClient(IHttpClientFactory _clients, AuthenticationStateProvider _authentication, ApiTokenService _tokens)
 {
     public Task<SoilReportSourceOptions> Options() => Send<SoilReportSourceOptions>(HttpMethod.Get, "options");
+    // All three workflow editors use this authenticated handoff after the saved transition.
+    public Task<QaEmailOptions> QaRecipients(string kind, int id) => Send<QaEmailOptions>(HttpMethod.Get, $"qa-email/{kind}/{id}");
+    public Task<QaEmailOptions> SendQaEmail(string kind, int id, QaEmailRequest request) =>
+        Send<QaEmailOptions>(HttpMethod.Post, $"qa-email/{kind}/{id}", request);
     public Task<List<SoilReportListItem>> List(string status) => Send<List<SoilReportListItem>>(HttpMethod.Get, "?status=" + Uri.EscapeDataString(status));
     public async Task<Dictionary<int, string>> SurveyTemplates(IEnumerable<int> surveyIds, CancellationToken token)
     {

@@ -6,7 +6,7 @@
 @implements IAsyncDisposable
 @inject IJSRuntime _javascript
 
-<NavigationLock ConfirmExternalNavigation="Session.HasChanges" OnBeforeInternalNavigation="BeforeNavigation" />
+<NavigationLock OnBeforeInternalNavigation="BeforeNavigation" />
 <div class="recommendation-editor" @ref="_element" aria-busy="@(_saving ? "true" : "false")">
     <div class="grid-commands">
         <div><strong>Edit recommendations</strong><small>@Session.ChangeCount changed cells · kg/ha</small></div>

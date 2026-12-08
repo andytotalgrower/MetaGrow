@@ -9,8 +9,8 @@
 @inject ITgsApiService TgsApi
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject NavigationManager Navigation
-@inject IJSRuntime JS
 
+<ConfirmDialog @ref="_confirmation" />
 <PageTitle>@(RecommendationId > 0 ? "Edit" : "Add") action or spray | MetaGrow</PageTitle>
 
 <div class="recommendation-editor-page">
@@ -212,6 +212,7 @@
 </div>
 
 @code {
+    private ConfirmDialog _confirmation = default!;
     [Parameter] public int SurveyId { get; set; }
     [Parameter] public int RecommendationId { get; set; }
 
@@ -511,7 +512,7 @@
     private async Task DeleteAsync()
     {
         if (_recommendation is null || _recommendation.SurveyActionId <= 0) return;
-        if (!await JS.InvokeAsync<bool>("confirm", "Delete this action or spray recommendation?")) return;
+        if (!await _confirmation.ShowAsync("Delete this action or spray recommendation?", "Confirm deletion", "Delete", true)) return;
 
         _busy = true;
         try
