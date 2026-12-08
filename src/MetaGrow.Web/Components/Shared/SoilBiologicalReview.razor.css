@@ -1,0 +1,10 @@
+.bio-review { margin-top: .75rem; }
+.bio-tools { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: .5rem 0; }
+.bio-card { padding: .8rem; border: 1px solid var(--mg-border); border-radius: .5rem; margin-top: .6rem; }
+.bio-card h4, .bio-card p { margin: .25rem 0; }
+.bio-notice { display: flex; align-items: baseline; gap: .5rem; margin: .4rem 0; padding: .45rem .65rem; border-inline-start: 3px solid #86aabb; background: #f3f7f8; color: #354e59; font-size: .8rem; line-height: 1.4; }
+.bio-notice summary { width: fit-content; cursor: pointer; margin-top: .12rem; color: #315d70; }
+.bio-notice ul { margin: .25rem 0 0; padding-inline-start: 1.1rem; }
+.bio-manual { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: .65rem 1rem; }
+.bio-manual label { display: block; margin-bottom: .2rem; font-size: .85rem; font-weight: 600; }
+.bio-manual > .bio-item-heading, .bio-manual-blocks, .bio-instructions { grid-column: 1 / -1; }

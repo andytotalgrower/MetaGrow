@@ -1,0 +1,14 @@
+@* Both kinds of product use the same controls. The caller decides whether the bin dismisses a suggestion or discards a draft. *@
+<DxButton IconCssClass="oi oi-check" CssClass="draft-accept btn-icon-only" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Info"
+          aria-label="@AcceptLabel" title="@AcceptLabel" Enabled="CanAccept" Click="Accept" />
+<DxButton IconCssClass="oi oi-trash" CssClass="btn-icon-only" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline"
+          aria-label="@DiscardLabel" title="@DiscardLabel" Enabled="CanDiscard" Click="Discard" />
+
+@code {
+    [Parameter, EditorRequired] public string AcceptLabel { get; set; } = "";
+    [Parameter, EditorRequired] public string DiscardLabel { get; set; } = "";
+    [Parameter] public bool CanAccept { get; set; }
+    [Parameter] public bool CanDiscard { get; set; }
+    [Parameter] public EventCallback<MouseEventArgs> Accept { get; set; }
+    [Parameter] public EventCallback<MouseEventArgs> Discard { get; set; }
+}

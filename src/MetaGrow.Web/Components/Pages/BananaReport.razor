@@ -43,8 +43,12 @@
                           aria-label="Back to surveys" title="Back to surveys" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToSurveys" />
                 <DxButton IconCssClass="oi oi-pencil" SizeMode="SizeMode.Small" CssClass="mg-grid-icon-button"
                           aria-label="Edit survey" title="Edit survey" RenderStyle="ButtonRenderStyle.Secondary" Click="EditSurvey" />
-                <DxButton IconCssClass="oi oi-image" SizeMode="SizeMode.Small" CssClass="mg-grid-icon-button"
-                          aria-label="Edit photos" title="Edit photos" RenderStyle="ButtonRenderStyle.Secondary" Click="ManagePhotos" />
+                @* The photo gallery stays available after delivery, but its editing toolbar is closed. *@
+                @if (_report.StatusId != MultiCropSurveyStatus.Complete)
+                {
+                    <DxButton IconCssClass="oi oi-image" SizeMode="SizeMode.Small" CssClass="mg-grid-icon-button"
+                              aria-label="Edit photos" title="Edit photos" RenderStyle="ButtonRenderStyle.Secondary" Click="ManagePhotos" />
+                }
                 <ReportShareButton SurveyId="@_report.SurveyId" PropertyName="@_report.PropertyName"
                                    ReportArea="@MetaGrowReportAreas.Banana" IconOnly="true" />
             }
@@ -64,7 +68,23 @@
             }
             <DxButton Text="Print/Save" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Primary"
                       Click="PrintReportAsync" Enabled="@_printPhotosReady" />
+            @* Sign off only from the internal, interactive report with a known survey version. *@
+            @if (!Shared && !Print && _report.StatusId == MultiCropSurveyStatus.AwaitingQa && _report.ModificationDate != default)
+            {
+                <SurveyReportQa @key="_report" SurveyType="MetaGrowSurveyType.Banana" SurveyId="_report.SurveyId"
+                                ReportModificationDate="_report.ModificationDate" Completed="OnWorkflowCompleted" />
+            }
+            else if (!Shared && !Print && _report.StatusId == MultiCropSurveyStatus.ReadyToSend && _report.ModificationDate != default)
+            {
+                <SurveyReportSentButton @key="_report" SurveyType="MetaGrowSurveyType.Banana" SurveyId="_report.SurveyId"
+                                        ReportModificationDate="_report.ModificationDate" Completed="OnWorkflowCompleted" />
+            }
         </div>
+
+        @if (!Shared && !Print)
+        {
+            <DxToastProvider Name="SurveyQaMessages" MaxToastCount="2" HorizontalAlignment="HorizontalAlignment.Right" StickToViewport="true" />
+        }
 
         <header class="report-header">
             <div class="report-title-block">
@@ -589,6 +609,15 @@
     private void BackToSurveys() => Navigation.NavigateTo("/surveys/banana");
     private void EditSurvey() => Navigation.NavigateTo($"/surveys/banana/{SurveyId}/edit");
     private void ManagePhotos() => Navigation.NavigateTo($"/surveys/banana/{SurveyId}/photos");
+
+    private void OnWorkflowCompleted(GenericSurvey survey)
+    {
+        // The status shown on the open report and its printout follows the confirmed transition.
+        if (_report is null || _report.SurveyId != survey.SurveyId) return;
+        _report.StatusId = survey.StatusId;
+        _report.ModificationDate = survey.ModificationDate;
+        _report.StatusName = MultiCropSurveyStatus.Name(survey.StatusId);
+    }
 
     // Keep the embedded model current so later renders and printouts retain saved map names.
     private void OnActionMapsSaved(SurveyActionMapDto maps)

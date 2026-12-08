@@ -13,6 +13,17 @@ namespace MetaGrow.Api.Tests;
 public sealed class SoilReportSectionPreferencesTests
 {
     [Fact]
+    public void Legacy_default_order_moves_balancing_but_explicit_custom_order_round_trips()
+    {
+        var legacy = System.Text.Json.JsonSerializer.Deserialize<SoilReportSectionPreference>(
+            """{"SectionOrder":[0,1,2,3,4,5,6,7,8,9]}""")!;
+        Assert.Equal(new SoilReportSectionPreference().OrderedSections, legacy.OrderedSections);
+        legacy.SectionOrder = Enum.GetValues<SoilReportSection>().ToList();
+        var saved = System.Text.Json.JsonSerializer.Serialize(legacy);
+        Assert.Equal(legacy.SectionOrder, System.Text.Json.JsonSerializer.Deserialize<SoilReportSectionPreference>(saved)!.SectionOrder);
+    }
+
+    [Fact]
     public async Task Personal_template_preferences_round_trip_without_affecting_other_users_or_templates()
     {
         // Exercise real Identity storage in isolation; never connect these tests to an application database.
@@ -30,7 +41,7 @@ public sealed class SoilReportSectionPreferencesTests
                 User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, "one")], "Test"))
             } }
         };
-        var preference = new SoilReportSectionPreference();
+        var preference = new SoilReportSectionPreference { ShowPlannedEffect = false };
         preference.SetIncluded(SoilReportSection.Summary, false);
         preference.SetIncluded(SoilReportSection.IndividualBlockDetails, true);
         // Order uses the same personal/template persistence as visibility; the cover cannot move.
@@ -39,6 +50,8 @@ public sealed class SoilReportSectionPreferencesTests
         database.ChangeTracker.Clear();
         var saved = Assert.IsType<SoilReportSectionPreference>(Assert.IsType<OkObjectResult>((await controller.Get(20)).Result).Value);
         Assert.False(saved.Includes(SoilReportSection.Summary));
+        Assert.False(saved.ShowPlannedEffect);
+        Assert.True((await store.GetAsync("two", 20)).ShowPlannedEffect);
         Assert.True(saved.Includes(SoilReportSection.IndividualBlockDetails));
         Assert.Equal(SoilReportSection.Cover, saved.OrderedSections[0]);
         Assert.Equal(SoilReportSection.BalanceRecommendations, saved.OrderedSections[1]);

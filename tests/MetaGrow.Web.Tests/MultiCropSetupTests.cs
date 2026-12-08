@@ -120,6 +120,7 @@ public class MultiCropSetupTests
 
     [Theory]
     [InlineData(null, false, false)]
+    [InlineData(MetaGrowRoles.Agronomist, false, false)]
     [InlineData(MetaGrowRoles.AgricultureManager, true, false)]
     [InlineData(MetaGrowRoles.Admin, true, true)]
     public async Task AdministrationRendersPersonalPreferencesForEveryoneAndManagementOnlyForPermittedRoles(
@@ -146,6 +147,12 @@ public class MultiCropSetupTests
             }))).ToHtmlString());
 
         Assert.Contains("Your report branding", html);
+        // Agronomists share the References section with managers while retaining read access to the library alone.
+        var referencesVisible = managementVisible || role == MetaGrowRoles.Agronomist;
+        Assert.Equal(referencesVisible, html.Contains(">References</h2>", StringComparison.Ordinal));
+        Assert.Equal(referencesVisible, html.Contains("/admin/product-library", StringComparison.Ordinal));
+        if (referencesVisible)
+            Assert.Contains("/admin/product-library", html.Split(">References</h2>", StringSplitOptions.None)[1].Split("</section>", StringSplitOptions.None)[0]);
         Assert.Equal(managementVisible, html.Contains("Survey configuration", StringComparison.Ordinal));
         Assert.Equal(managementVisible, html.Contains("/admin/multicrop-setup", StringComparison.Ordinal));
         Assert.Equal(managementVisible, html.Contains("/admin/action-lists", StringComparison.Ordinal));

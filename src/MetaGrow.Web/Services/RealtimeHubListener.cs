@@ -1,4 +1,5 @@
 using ApiModels.Realtime;
+using MetaGrow.Server;
 using Metagen.Shared.Services;
 using Microsoft.AspNetCore.SignalR.Client;
 

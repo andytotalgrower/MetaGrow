@@ -1,0 +1,7 @@
+/* Match the saved report cards and keep the pencil and bin together on narrow screens. */
+.action { border-left:4px solid #639f43; padding:.35rem .75rem; margin:.5rem 0; background:var(--mg-surface-muted); }
+.action-heading { display:flex; align-items:flex-start; gap:.35rem; }
+.action-heading h4 { flex:1; min-width:0; margin:0 0 .15rem; font-size:1rem; overflow-wrap:anywhere; }
+.action-heading ::deep .btn-icon-only { flex:0 0 auto; width:1.8rem; min-height:1.8rem; padding:.25rem; }
+.preserve-lines { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.saved-action-fields { display:grid; gap:.35rem; margin-top:.35rem; }

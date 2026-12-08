@@ -25,6 +25,10 @@ public sealed class SoilReportDocument
     public List<SoilReportHistoryRound> History { get; set; } = [];
     public List<SoilReportNote> Notes { get; set; } = [];
     public List<SoilReportAction> Actions { get; set; } = [];
+    public List<BiologicalSuggestion> BiologicalProducts { get; set; } = [];
+    // Public share responses carry this presentation flag after staff-only AI evidence is removed.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ShowProductTableActionNote { get; set; }
     public List<SoilCalculationStep> Trace { get; set; } = [];
     public List<string> Warnings { get; set; } = [];
     public List<SoilReportOmittedSample> NotSampled { get; set; } = [];
@@ -195,10 +199,32 @@ public sealed class SoilReportSettings
     public bool TemplatesComplete => TemplateId > 0 && TissueCrops.All(crop => TissueTemplates.Any(selection => selection.CropId == crop.CropId && selection.TemplateId > 0));
 }
 
+/// <summary>Targets a wording change, deletion or one-position move within a specific saved revision.</summary>
+public sealed record SoilReportActionChange(Guid ExpectedRevisionId, long ExpectedVersion, int ActionIndex,
+    bool Delete, string? Title = null, string? Text = null, int? MoveOffset = null)
+{
+    public static bool CanChange(string status) => status is "Editing" or "Ready for QA" or "Awaiting QA";
+
+    // Keep an existing opening summary while detailed advice remains, including on older manual reports.
+    public static bool IsOpeningSummary(SoilReportDocument document, int index) => index == 0
+        && document.Actions.Count > 0 && document.Actions[0].Title.Trim().Equals("Summary", StringComparison.OrdinalIgnoreCase);
+
+    public static bool CanMove(IReadOnlyList<SoilReportAction> actions, int index, int offset)
+    {
+        if (offset is not (-1 or 1) || index < 0 || index >= actions.Count) return false;
+        var target = index + offset;
+        if (target < 0 || target >= actions.Count) return false;
+        // The upper action moves down in either swap. A legacy Summary may move toward the top, never away from it.
+        return !actions[Math.Min(index, target)].Title.Trim().Equals("Summary", StringComparison.OrdinalIgnoreCase);
+    }
+}
+
 public sealed class SoilReportEdit
 {
     // Receipts validate newly accepted AI provenance without adding tables or trusting browser metadata.
     public List<string> AiSuggestionReceipts { get; set; } = [];
+    // Only still-visible proposals are carried forward after an individual acceptance.
+    public List<Guid> RemainingAiSuggestionIds { get; set; } = [];
     public long ExpectedVersion { get; set; }
     public Guid ExpectedRevisionId { get; set; }
     public List<SoilReportAction> Actions { get; set; } = [];
@@ -230,6 +256,15 @@ public sealed class SoilReportTransition
 /// <summary>Current workflow state is separate from the immutable calculation revision.</summary>
 public sealed class SoilReportWorkspace
 {
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SoilReportAiActionBatch? RemainingKeyActionSuggestions { get; set; }
+    // Only the biological review response carries pending cards signed for the newly saved revision.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BiologicalBatch? RemainingBiologicalSuggestions { get; set; }
+    // Delivery belongs to this approved revision and does not change its frozen QA status.
+    public bool SentToClient { get; set; }
+    public bool SurveyDeliveryPending { get; set; }
+    public string DeliveryNotice { get; set; } = "";
     // Read from the saved source template, never inferred from a lab crop or the template's display name.
     public string TemplateCropName { get; set; } = "";
     public bool IsSugarcaneTemplate => TemplateCropName.Trim().Equals("Sugar", StringComparison.OrdinalIgnoreCase)
@@ -244,6 +279,9 @@ public sealed class SoilReportWorkspace
     public bool CanApprove { get; set; }
     public string ApprovalMessage { get; set; } = "";
 }
+
+public sealed record SoilDeliveryChange(Guid RevisionId, long Version, bool Sent);
+public sealed record ChemistryDeliveryResult(ApiModels.SampleSurveyEditorDto? Survey, bool Pending);
 
 public sealed record SoilReportAuditEntry(long Id, Guid? RevisionId, DateTime OccurredUtc, string Actor,
     string Action, string Reason, string PreviousStatus, string Status, double QaHours);

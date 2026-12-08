@@ -78,12 +78,13 @@ public sealed partial class SoilReportService
         return document;
     }
 
-    private void ValidateAiReview(SoilReportDocument document, SoilReportEdit edit, string previousJson, string actorId)
+    private SoilReportAiActionBatch? ValidateAiReview(SoilReportDocument document, SoilReportEdit edit, string previousJson, string actorId)
     {
         if (_aiReceipts is not null)
-            _aiReceipts.ValidateReview(Deserialize<SoilReportDocument>(previousJson), document, edit, actorId);
+            return _aiReceipts.ValidateReview(Deserialize<SoilReportDocument>(previousJson), document, edit, actorId);
         else if (document.Actions.Any(action => action.AiSource is not null))
             throw new ArgumentException("AI review validation is not configured.");
+        return null;
     }
 
     private void AuditAiAcceptance(MetaGrow.Api.Data.SoilReportState state, SoilReportDocument document, string previousJson, SoilReportActor actor)

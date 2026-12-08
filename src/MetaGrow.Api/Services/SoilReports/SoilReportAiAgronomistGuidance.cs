@@ -15,8 +15,9 @@ public static class SoilReportAiAgronomistGuidance
         give only the overall condition and practical opportunity. With two or fewer details, supported
         metrics may be mentioned, but the Summary must still be one sentence.
         Name at most FIVE different blocks in any action, including its heading. If an action covers more
-        than five blocks, name none individually: describe the affected blocks generically and refer to
-        the product recommendations table for block-specific recommendations and rates.
+        than five blocks, describe the affected blocks generically without naming them individually.
+        The report adds one shared note about the product recommendations table wherever it applies.
+        Omit directions to consult that table from individual actions. Keep any necessary application qualifications.
         Each detailed action must contain at most THREE sentences, in this order:
         first, identify the element(s) that are low and the affected blocks or general pattern;
         second, explain the benefit of correcting the deficiency, when supported by report advice or

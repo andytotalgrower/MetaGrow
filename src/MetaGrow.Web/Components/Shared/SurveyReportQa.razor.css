@@ -1,0 +1,8 @@
+/* Both report types keep the same footer spacing when actions wrap on a narrow display. */
+.dialog-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: .6rem;
+    width: 100%;
+}

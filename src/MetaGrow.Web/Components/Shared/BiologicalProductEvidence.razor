@@ -1,0 +1,22 @@
+@using MetaGrow.Shared.Models
+@using ApiModels.MetaGrow
+@* Enforce the staff roles for both draft and accepted evidence, including historical revisions. *@
+<AuthorizeView Roles="@(MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist)">
+<details class="product-evidence no-print"><summary>Evidence</summary>
+    <dl>
+        <dt>Agronomist direction</dt><dd>@Value.Direction.Product · @Value.Direction.Crop · @Value.Direction.Timing<br />@Value.Direction.Instruction<br />@Value.Direction.Source</dd>
+        @if (Value.PlanningPeriod is { } period) { <dt>Planning period</dt><dd>@period.Display()</dd> }
+        else { <dt>Application date</dt><dd>@Value.ApplicationDate.ToString("d MMM yyyy")</dd> }
+        <dt>Regional evidence</dt><dd>@Value.Region<br />@Value.Calendar<br />@Value.Rainfall</dd>
+        @foreach (var guide in Value.Guides)
+        {
+            <dt>Related guide</dt><dd><a href="@($"/downloads/product-guides/{Value.Edition}/{guide.Hash}.pdf#page={guide.Page}")" target="_blank" rel="noopener">@guide.Name · page @guide.Page</a><br />@guide.Excerpt</dd>
+        }
+        <dt>Reference edition</dt><dd>@Value.Edition</dd>
+    </dl>
+</details>
+</AuthorizeView>
+@code {
+    // Archived edition and hash identify the exact page used when the suggestion was generated.
+    [Parameter, EditorRequired] public BiologicalEvidence Value { get; set; } = default!;
+}

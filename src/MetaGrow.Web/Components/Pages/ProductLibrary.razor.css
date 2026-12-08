@@ -1,0 +1,58 @@
+/* Keep search and document titles prominent while using MetaGrow's shared light and dark colours. */
+.library-page {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: clamp(.75rem, 2%, 1.75rem);
+    color: var(--mg-text);
+}
+.library-heading, .section-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.library-heading h1 { font-size: clamp(1.65rem, 3vw, 2.25rem); line-height: 1.15; letter-spacing: -.025em; margin: 0; }
+.library-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; margin: 1.2rem 0; }
+.library-search ::deep .dxbl-text-edit { width: 100%; min-width: 0; }
+.library-workspace { display: grid; grid-template-columns: minmax(0, 2fr) minmax(17rem, .95fr); gap: 1rem; align-items: start; }
+.library-sidebar { grid-column: 2; grid-row: 1 / span 2; display: grid; gap: 1rem; min-width: 0; }
+.panel { background: var(--mg-surface); border: 1px solid var(--mg-border); border-radius: .8rem; min-width: 0; }
+.guides, .catalogue { grid-column: 1; padding: 0 1rem 1rem; }
+.section-heading { min-height: 3.5rem; padding: .85rem 0; box-sizing: border-box; }
+.section-heading h2, .catalogue summary { margin: 0; font-size: 1.12rem; font-weight: 650; }
+.result-count { font-size: .8rem; font-weight: 500; color: var(--mg-muted); }
+.guide-entry { display: flex; align-items: flex-start; gap: .65rem; padding: .25rem 0; overflow-wrap: anywhere; }
+.file-icon { flex: none; display: grid; place-items: center; width: 1.9rem; height: 2.2rem; background: var(--mg-info-surface); color: var(--mg-info-text); border-radius: .35rem; }
+.guide-name { color: var(--mg-link); font-weight: 600; text-decoration: none; }
+.guide-name:hover, .guide-name:focus-visible { text-decoration: underline; }
+.guide-meta, .crop-name { font-size: .8rem; line-height: 1.4; color: var(--mg-muted); margin: .15rem 0 0; }
+.excerpt, .empty-result { color: var(--mg-muted); font-size: .9rem; line-height: 1.5; margin: .4rem 0 0; }
+.empty-result { padding: .5rem 0 1rem; }
+.directions, .sync { padding: 0 1.05rem; overflow-wrap: anywhere; }
+.direction-group { padding: .85rem 0; border-top: 1px solid var(--mg-border); }
+.direction-group h3 { color: var(--mg-text); font-size: 1rem; margin: 0; }
+.direction-group dl { margin: .75rem 0 0; border-left: 2px solid var(--mg-success-border); padding-left: .7rem; }
+.direction-group dt { font-weight: 650; font-size: .85rem; }
+.direction-timing { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+/* Keep timing-level actions with their own instruction, including when one product has several timings. */
+.direction-fields { display: grid; gap: .35rem; }
+.direction-fields label { margin-top: .45rem; font-weight: 600; }
+.direction-error { color: var(--mg-danger-text); margin: .5rem 0 0; }
+.direction-group dd { font-size: .88rem; line-height: 1.45; margin: .1rem 0 .6rem; }
+.direction-group dd:last-child { margin-bottom: 0; }
+.sync-facts { display: grid; grid-template-columns: auto 1fr; gap: .4rem .85rem; margin: 0 0 1rem; font-size: .85rem; }
+.sync-facts dt { font-weight: 500; color: var(--mg-muted); }
+.sync-facts dd { margin: 0; }
+.sync-warning, .delivery-note { background: var(--mg-warning-surface); color: var(--mg-warning-text); border-radius: .5rem; padding: .65rem .8rem; font-size: .88rem; }
+.sync-warning { display: flex; gap: .65rem; align-items: baseline; }
+summary { cursor: pointer; }
+.catalogue summary { padding: .85rem 0; }
+.catalogue:not([open]) { padding-bottom: 0; }
+.catalogue .result-count { margin-left: .4rem; }
+.sync-controls { border-top: 1px solid var(--mg-border); }
+.sync-controls summary { padding: .75rem 0; color: var(--mg-link); font-weight: 600; }
+.sync-actions { display: grid; gap: .55rem; padding: 0 0 1rem; font-size: .88rem; }
+.sync-actions label { margin-top: .6rem; font-weight: 600; }
+.sync-actions ::deep .dxbl-btn { justify-self: start; white-space: normal; }
+.sync-actions p, .sync-actions ul { margin: .35rem 0; }
+/* Respond to the width remaining after the navigation drawer, including on tablets. */
+@container page-content (max-width: 850px) {
+    .library-workspace { grid-template-columns: minmax(0, 1fr); }
+    .library-sidebar { grid-column: 1; grid-row: auto; }
+}

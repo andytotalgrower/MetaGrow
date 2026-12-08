@@ -1,0 +1,255 @@
+@using MetaGrow.Shared.Models
+@using MetaGrow.Web.Services
+@using MetaGrow.Web.Models
+@implements IDisposable
+@inject SoilReportApiClient _api
+@inject ProductLibraryApiClient _library
+@inject IToastNotificationService _toasts
+<div class="bio-review no-print">
+    <div class="bio-tools">
+        <span>Planning period <strong>@((_batch?.PlanningPeriod ?? BiologicalPlanningPeriod.StartingNow(DateTimeOffset.UtcNow)).Display())</strong></span>
+        @if (!_addingProduct)
+        {
+            <DxButton Text="Add product" IconCssClass="oi oi-plus" Enabled="@(!Blocked && Document.ReportedBlocks.Count > 0)" Click="StartManual" />
+            <DxButton Text="Refresh suggestions" IconCssClass="icon icon-ai" RenderStyle="ButtonRenderStyle.Info"
+                Enabled="@(!Blocked)" Click="@(() => Generate(includeDismissed: true))"
+                title="Recheck unaccepted suggestions, including dismissed products." />
+        }
+    </div>
+    @if (_working) { <AppLoadingPanel Text="Processing biological products…" /> }
+    @if (_addingProduct)
+    {
+        <div class="bio-card bio-manual">
+            <div class="bio-item-heading">
+                <h4>New product</h4>
+                <div class="bio-item-tools no-print">
+                    <BiologicalDecisionButtons AcceptLabel="Accept and save product" DiscardLabel="Discard unsaved product"
+                        CanAccept="@(!Blocked && ManualComplete)" CanDiscard="@(!Blocked)" Accept="AddManualProduct" Discard="ClearManual" />
+                </div>
+            </div>
+            <div><label for="bio-product">Product name</label>
+                @if (_catalogue.Count > 0)
+                {
+                    <DxComboBox TData="BiologicalProductChoice" TValue="string" InputId="bio-product" Data="@_catalogue"
+                        TextFieldName="@nameof(BiologicalProductChoice.Name)" ValueFieldName="@nameof(BiologicalProductChoice.Name)"
+                        Value="@_product" ValueChanged="SelectProduct" SearchMode="ListSearchMode.AutoSearch"
+                        SearchFilterCondition="ListSearchFilterCondition.Contains" NullText="Search products" Enabled="@(!Blocked)" />
+                }
+                else
+                {
+                    <DxTextBox InputId="bio-product" @bind-Text="_product" MaxLength="120" BindValueMode="BindValueMode.OnInput" Enabled="@(!Blocked)" />
+                    <small>@_catalogueNotice</small>
+                }
+            </div>
+            @if (_directions.Count > 1)
+            {
+                <div><label for="bio-direction">Library direction</label>
+                    <DxComboBox TData="BiologicalDirectionChoice" TValue="BiologicalDirectionChoice" InputId="bio-direction"
+                        Data="@_directions" TextFieldName="@nameof(BiologicalDirectionChoice.Label)" Value="@_direction"
+                        ValueChanged="SelectDirection" NullText="Choose crop and timing" Enabled="@(!Blocked)" /></div>
+            }
+            <div><label for="bio-timing">Application timing (optional)</label>
+                <DxTextBox InputId="bio-timing" @bind-Text="_timing" MaxLength="160" BindValueMode="BindValueMode.OnInput" Enabled="@(!Blocked)" /></div>
+            <div class="bio-manual-blocks">
+                <BiologicalBlockPicker Label="Apply to blocks" Blocks="Document.ReportedBlocks" Selected="_manualBlocks"
+                    SelectionChanged="@(change => SelectManualBlock(change.Id, change.Selected))" Enabled="@(!Blocked)" />
+            </div>
+            <div class="bio-instructions"><label for="bio-instructions">Grower instructions</label>
+                @if (_directions.Count == 1) { <small>@_directions[0].Label</small> }
+                <DxMemo InputId="bio-instructions" @bind-Text="_instructions" MaxLength="2000" Rows="2"
+                    BindValueMode="BindValueMode.OnInput" Enabled="@(!Blocked)" /></div>
+        </div>
+    }
+    @if (!string.IsNullOrEmpty(_message))
+    {
+        <aside class="bio-notice" aria-label="Agronomist review notes">
+            <span class="oi oi-info" aria-hidden="true"></span>
+            <div>
+                <span role="status">@_message</span>
+                @if (_messageDetails.Length > 0)
+                {
+                    <details><summary>Timing details</summary>
+                        <ul>@foreach (var detail in _messageDetails) { <li>@detail</li> }</ul>
+                    </details>
+                }
+            </div>
+        </aside>
+    }
+    @if (_batch is { } batch)
+    {
+        @foreach (var item in batch.Suggestions)
+        {
+            var label = $"{item.Product} · {item.Timing}";
+            <article @key="item.Id" class="bio-card">
+                @* Keep row actions beside the heading so the evidence and wording can use the full card width. *@
+                <div class="bio-item-heading">
+                    <h4>@item.Product · @item.Timing</h4>
+                    <div class="bio-item-tools no-print">
+                        <DxButton IconCssClass="oi oi-pencil" CssClass="btn-icon-only" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline"
+                            aria-label="@($"Edit wording: {label}")" aria-pressed="@(_editing == item.Id ? "true" : "false")" title="@(_editing == item.Id ? "Done editing" : "Edit wording")"
+                            Enabled="@(!Blocked)" Click="@(() => _editing = _editing == item.Id ? null : item.Id)" />
+                        <BiologicalDecisionButtons AcceptLabel="@($"Accept suggestion: {label}")" DiscardLabel="@($"Dismiss suggestion: {label}")"
+                            CanAccept="@(!Blocked && _blocks[item.Id].Count > 0 && !string.IsNullOrWhiteSpace(_wording[item.Id]))"
+                            CanDiscard="@(!Blocked && _blocks[item.Id].Count > 0)" Accept="@(() => Decide(item, true))" Discard="@(() => Decide(item, false))" />
+                    </div>
+                </div>
+                @if (item.ApplicablePeriod != null) { <p><strong>@item.DisplayDates()</strong></p> }
+                <p>@item.Crop</p>
+                <BiologicalBlockPicker Label="@($"Applicable blocks ({_blocks[item.Id].Count} selected)")"
+                    Blocks="Document.ReportedBlocks.Where(b => item.LabSoilIds.Contains(b.LabSoilId))" Selected="_blocks[item.Id]"
+                    SelectionChanged="@(change => SelectBlock(item.Id, change.Id, change.Selected))" Enabled="@(!Blocked)" />
+                @if (_editing == item.Id)
+                {
+                    <DxMemo aria-label="Grower wording" @bind-Text="_wording[item.Id]" Rows="3" MaxLength="2000" BindValueMode="BindValueMode.OnInput" Enabled="@(!Blocked)" />
+                }
+                else { <p>@_wording[item.Id]</p> }
+                <BiologicalProductEvidence Value="item.Evidence!" />
+            </article>
+        }
+    }
+</div>
+@code {
+    [Parameter, EditorRequired] public SoilReportDocument Document { get; set; } = default!;
+    [Parameter] public long Version { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<(Guid Previous, SoilReportWorkspace Updated)> Saved { get; set; }
+    private BiologicalBatch? _batch;
+    private Guid? _editing;
+    private string _message = "";
+    private string[] _messageDetails = [];
+    private bool _working;
+    private bool _attempted;
+    private bool _disposed;
+    private bool _addingProduct;
+    private string _product = "", _timing = "", _instructions = "";
+    private List<BiologicalProductChoice> _catalogue = [];
+    private List<BiologicalDirectionChoice> _directions = [];
+    private BiologicalDirectionChoice? _direction;
+    private string _catalogueNotice = "";
+    private readonly HashSet<int> _manualBlocks = [];
+    private bool ManualComplete => _manualBlocks.Count > 0 && !string.IsNullOrWhiteSpace(_product) && !string.IsNullOrWhiteSpace(_instructions);
+    private (Guid Id, long Version) _scope;
+    private bool Blocked => Busy || _working;
+    private readonly Dictionary<Guid, string> _wording = [];
+    private readonly Dictionary<Guid, HashSet<int>> _blocks = [];
+    protected override Task OnParametersSetAsync()
+    {
+        // Our own autosave advances the scope before notifying the parent. Other revisions start a fresh review.
+        if (_scope != (Document.Id, Version))
+        {
+            _scope = (Document.Id, Version);
+            ClearSuggestions();
+            ClearManual();
+            _attempted = false;
+        }
+        return !_attempted && !Blocked && !Document.BiologicalProducts.Any(item => item.Accepted)
+            ? Generate() : Task.CompletedTask;
+    }
+
+    public void Dispose() => _disposed = true;
+
+    private async Task Generate(bool includeDismissed = false) => await Run(async () =>
+    {
+        _attempted = true;
+        var scope = _scope;
+        var batch = await _api.SuggestBiological(Document.SurveyId, new(scope.Id, scope.Version, includeDismissed));
+        if (_disposed || scope != _scope) return;
+        ClearSuggestions();
+        if (batch.Suggestions.Count == 0)
+        {
+            var lines = (batch.TimingNote ?? "No new product suggestions for these crops in the next six months.")
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            _message = lines.FirstOrDefault() ?? "";
+            _messageDetails = lines.Skip(1).ToArray();
+            return;
+        }
+        _batch = batch;
+        foreach (var item in batch.Suggestions) { _wording[item.Id] = item.Text; _blocks[item.Id] = [.. item.LabSoilIds]; }
+    });
+    private void SelectBlock(Guid item, int block, bool include)
+    {
+        if (include) _blocks[item].Add(block); else _blocks[item].Remove(block);
+    }
+    private Task Decide(BiologicalSuggestion item, bool accept) =>
+        _batch?.Suggestions.Contains(item) == true
+            ? Save(new(item.Id, accept, _wording[item.Id], [.. _blocks[item.Id]]), null)
+            : Task.CompletedTask;
+
+    private Task AddManualProduct() => _addingProduct && ManualComplete
+        ? Save(null, new(_product, _timing, _instructions, [.. _manualBlocks]))
+        : Task.CompletedTask;
+
+    private Task Save(BiologicalDecision? decision, ManualBiologicalProduct? manual) => Run(async () =>
+    {
+        var scope = _scope;
+        var updated = await _api.ReviewBiological(Document.SurveyId, new(scope.Id, scope.Version,
+            _batch?.Receipt ?? "", decision is null ? [] : [decision], manual));
+        if (_disposed || scope != _scope) return;
+        _scope = (updated.Document!.Id, updated.Settings.Version);
+        _attempted = true;
+        _message = "";
+        _messageDetails = [];
+        if (manual != null) ClearManual();
+        _batch = updated.RemainingBiologicalSuggestions;
+        // Keep edits on the surviving cards, limited to the blocks authorised by the renewed receipt.
+        foreach (var item in _batch?.Suggestions ?? []) _blocks[item.Id].IntersectWith(item.LabSoilIds);
+        if (_editing is Guid editing && _batch?.Suggestions.Any(item => item.Id == editing) != true) _editing = null;
+        await Saved.InvokeAsync((scope.Id, updated));
+    });
+    private Task StartManual() => Run(async () =>
+    {
+        _addingProduct = true;
+        // Start each new product with the report's blocks selected; subsequent form edits keep the agronomist's choices.
+        _manualBlocks.UnionWith(Document.ReportedBlocks.Select(block => block.LabSoilId));
+        _catalogue = [];
+        _catalogueNotice = "";
+        try
+        {
+            // Empty search reads catalogue and directions from the same current published edition.
+            _catalogue = BiologicalProductChoice.FromLibrary(await _library.Search(""));
+            if (_catalogue.Count == 0) _catalogueNotice = "The library has no products yet. Enter the product name.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or OperationCanceledException or System.Text.Json.JsonException)
+        {
+            _catalogueNotice = "The product library is unavailable. You can enter the product and instructions manually.";
+        }
+    });
+
+    private void SelectProduct(string name)
+    {
+        if (_product == name) return;
+        _product = name;
+        _directions = _catalogue.FirstOrDefault(choice => choice.Name == name)?.Directions ?? [];
+        // Reset the previous product's wording and rate only on an explicit product change.
+        SelectDirection(_directions.Count == 1 ? _directions[0] : null);
+    }
+
+    private void SelectDirection(BiologicalDirectionChoice? choice)
+    {
+        _direction = choice;
+        _timing = choice?.Direction.Timing ?? "";
+        _instructions = choice?.Direction.Instruction ?? "";
+    }
+
+    private void SelectManualBlock(int block, bool selected)
+    {
+        if (selected) _manualBlocks.Add(block); else _manualBlocks.Remove(block);
+    }
+    private void ClearManual()
+    {
+        _addingProduct = false;
+        _product = _timing = _instructions = "";
+        _directions = [];
+        _direction = null;
+        _manualBlocks.Clear();
+    }
+    private void ClearSuggestions() { _batch = null; _editing = null; _message = ""; _messageDetails = []; _wording.Clear(); _blocks.Clear(); }
+    private async Task Run(Func<Task> action)
+    {
+        if (Blocked) return;
+        _working = true;
+        try { await action(); }
+        catch (Exception ex) { if (!_disposed) { _messageDetails = []; _message = ex.Message; _toasts.ShowToast(new ToastOptions { ProviderName = "SoilReportMessages", Title = "Biological product review", Text = _message, RenderStyle = ToastRenderStyle.Danger }); } }
+        finally { _working = false; }
+    }
+}

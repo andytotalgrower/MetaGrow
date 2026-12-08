@@ -17,14 +17,18 @@ namespace MetaGrow.Web.Tests;
 
 public sealed class SharedSoilReportSectionsTests
 {
-    [Fact]
-    public async Task Shared_page_renders_the_same_sections_and_order_as_the_staff_view_for_the_resolved_preference()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Shared_page_renders_the_same_sections_and_order_as_the_staff_view_for_the_resolved_preference(bool showPlannedEffect)
     {
         var document = new SoilReportDocument { Id = Guid.NewGuid(), SurveyId = 44, Status = "Approved",
             Actions = [new() { Title = "Summary", Text = "Reviewed advice" }],
-            Blocks = [new() { LabSoilId = 1, Name = "North" }],
+            Blocks = [new() { LabSoilId = 1, Name = "North", Values = { ["BoronPpm"] = new() { Value = 1, Target = 2 } },
+                Requirements = [new() { Key = "BoronPpm", Name = "Boron", Amount = 10 }],
+                Recommendations = [new() { Product = "Boron Elemental", Rate = 5, CalculatedRate = 5 }] }],
             Notes = [new() { RuleId = "manual", Title = "Application guidance", Text = "Presentation parity note", LabSoilIds = [1] }] };
-        var sections = new SoilReportSectionPreference { HiddenSections = [SoilReportSection.StatusOverview, SoilReportSection.History],
+        var sections = new SoilReportSectionPreference { ShowPlannedEffect = showPlannedEffect, HiddenSections = [SoilReportSection.StatusOverview, SoilReportSection.History],
             SectionOrder = [SoilReportSection.Cover, SoilReportSection.Notes, SoilReportSection.Summary] };
         var collection = new ServiceCollection().AddLogging(); collection.AddDevExpressBlazor();
         collection.AddSingleton<NavigationManager, TestNavigation>(); collection.AddSingleton<IJSRuntime, NoJavaScript>();
@@ -37,9 +41,20 @@ public sealed class SharedSoilReportSectionsTests
             ParameterView.FromDictionary(new Dictionary<string, object?> { ["Document"] = document, ["Sections"] = sections }))).ToHtmlString());
         var shared = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<SharedMultiCropReport>()).ToHtmlString());
         // CSS scopes and per-instance block-anchor GUIDs differ between renders; section contents and order must still match exactly.
-        static string Normalise(string html) => Regex.Replace(Regex.Replace(html, @"\s+b-[a-z0-9]+(?:="""")?", ""), @"soil-block-[a-f0-9]{32}", "soil-block-instance");
-        Assert.Contains(Normalise(expected), Normalise(shared)); Assert.DoesNotContain(">Status Overview</h2>", shared);
-        Assert.DoesNotContain(">Suggestions<", shared);
+        static string Normalise(string html)
+        {
+            html = Regex.Replace(html, @"\s+b-[a-z0-9]+(?:="""")?", "");
+            html = Regex.Replace(html, @"soil-block-[a-f0-9]{32}|\bid[a-f0-9-]{36}\b", "instance-id");
+            // The first DevExpress button injects the startup script, which can be in the share toolbar.
+            html = Regex.Replace(html, @"<script\b[^>]*>.*?</script>", "", RegexOptions.Singleline);
+            return Regex.Replace(html, @">\s+<", "><");
+        }
+        Assert.Contains(Normalise(expected), Normalise(shared));
+        Assert.DoesNotContain(">Status Overview</h2>", shared);
+        Assert.DoesNotContain("aria-label=\"Edit key actions\"", shared);
+        // Both the online report and its print copy retain the balancing table when the projection is hidden.
+        Assert.Equal(2, Regex.Matches(shared, "class=\"block-amounts balancing-table\"").Count);
+        Assert.Equal(showPlannedEffect ? 2 : 0, Regex.Matches(shared, "class=\"planned-effects\"").Count);
     }
 
     private sealed class SharedPageActivator(SoilReportDocument _document, SoilReportSectionPreference _sections) : IComponentActivator

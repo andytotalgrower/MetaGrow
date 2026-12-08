@@ -1,0 +1,210 @@
+@page "/admin/product-library"
+@using ApiModels.MetaGrow
+@using MetaGrow.Shared.Models
+@using MetaGrow.Web.Services
+@attribute [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist)]
+@inject ProductLibraryApiClient _api
+@inject IToastNotificationService _toasts
+<PageTitle>Product reference library | MetaGrow</PageTitle>
+<DxToastProvider Name="ProductLibraryMessages" StickToViewport="true" />
+<div class="library-page">
+    <AdminBackLink />
+    <header class="library-heading">
+        <h1>Product reference library</h1>
+        <DxButton Text="Refresh" IconCssClass="oi oi-reload" Click="Load" Enabled="@(!_busy)"
+                  RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline" />
+    </header>
+    <form class="library-search" role="search" @onsubmit="Load" @onsubmit:preventDefault>
+        <DxTextBox @bind-Text="_query" BindValueMode="BindValueMode.OnInput" NullText="Search by crop, product or guide text"
+                   aria-label="Search by crop, product or guide text" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
+        <DxButton Text="Search" IconCssClass="oi oi-magnifying-glass" SubmitFormOnClick="true" Enabled="@(!_busy)" />
+    </form>
+    @if (_busy) { <AppLoadingPanel Text="Loading product references…" /> }
+    @if (_status?.Problem is { } problem)
+    {
+        <p class="sync-warning" role="alert"><span class="oi oi-warning" aria-hidden="true"></span><span>@problem Last attempted @When(_status.LastAttemptUtc).</span></p>
+    }
+    <div class="library-workspace">
+        @if (_results is { } results)
+        {
+            <section class="panel guides" aria-labelledby="guide-heading">
+                <div class="section-heading">
+                    <h2 id="guide-heading">Crop guides</h2>
+                    <span class="result-count">@CountLabel(results.Matches.Count, IsSearch ? "matching page" : "guide")</span>
+                </div>
+                @if (results.Matches.Count == 0)
+                {
+                    <p class="empty-result">@(IsSearch ? $"No guide pages match “{_appliedQuery}”." : "No crop guides are available yet.")</p>
+                }
+                else
+                {
+                    @* Keep the excerpt with its source so narrow screens can still show the cited page. *@
+                    <DxGrid @key="_appliedQuery" Data="results.Matches" PageSize="12" TextWrapEnabled="true" HighlightRowOnHover="true">
+                        <Columns>
+                            <DxGridDataColumn Caption="Guide" AllowSort="false"><CellDisplayTemplate Context="cell">
+                                @{ var hit = (ProductGuideHit)cell.DataItem; }
+                                <div class="guide-entry">
+                                    <span class="file-icon oi oi-document" aria-hidden="true"></span>
+                                    <div>
+                                        <a class="guide-name" href="@($"/downloads/product-guides/{results.Edition}/{hit.Guide.Hash}.pdf#page={hit.Page}")" target="_blank" rel="noopener">@System.IO.Path.GetFileNameWithoutExtension(hit.Guide.Name)</a>
+                                        <div class="guide-meta"><span>PDF</span>@if (!string.IsNullOrWhiteSpace(hit.Guide.Folder)) { <span> · @hit.Guide.Folder</span> }@if (!hit.Guide.HasText) { <span> · Image only</span> }</div>
+                                        @if (IsSearch && !string.IsNullOrWhiteSpace(hit.Excerpt)) { <p class="excerpt">@hit.Excerpt</p> }
+                                    </div>
+                                </div>
+                            </CellDisplayTemplate></DxGridDataColumn>
+                            <DxGridDataColumn Caption="@(IsSearch ? "Page" : "Pages")" Width="76px" FieldName="@(IsSearch ? "Page" : "Guide.PageCount")" />
+                        </Columns>
+                    </DxGrid>
+                }
+            </section>
+            @if (results.Products.Count > 0)
+            {
+                <details class="panel catalogue"><summary>Catalogue products <span class="result-count">@results.Products.Count.ToString("N0")</span></summary>
+                    <DxGrid Data="results.Products" PageSize="12" TextWrapEnabled="true"><Columns><DxGridDataColumn FieldName="Code" Width="30%" /><DxGridDataColumn FieldName="Name" /></Columns></DxGrid>
+                </details>
+            }
+        }
+        <aside class="library-sidebar" aria-label="Agronomist directions and sync">
+            @if (_results?.Directions is { } directions)
+            {
+                <section class="panel directions" aria-labelledby="directions-heading">
+                    <div class="section-heading"><h2 id="directions-heading">Agronomist directions</h2>
+                        <AuthorizeView Roles="@MetaGrowRoles.Admin">
+                            <DxButton Text="Add direction" IconCssClass="oi oi-plus" SizeMode="SizeMode.Small" Enabled="@(!_busy)" Click="@(() => EditDirection(null))" />
+                        </AuthorizeView>
+                    </div>
+                    @if (directions.Count == 0) { <p class="empty-result">@(IsSearch ? "No directions match this search." : "No agronomist directions yet.")</p> }
+                    @* Keep a product's timings together when several instructions refer to the same crop. *@
+                    @foreach (var group in directions.GroupBy(row => (row.Product, row.Crop)))
+                    {
+                        <div class="direction-group">
+                            <h3>@group.Key.Product</h3>
+                            <p class="crop-name">@group.Key.Crop</p>
+                            <dl>
+                                @foreach (var row in group)
+                                {
+                                    <dt class="direction-timing">@row.Timing
+                                        <AuthorizeView Roles="@MetaGrowRoles.Admin">
+                                            <DxButton IconCssClass="oi oi-pencil" CssClass="mg-grid-icon-button" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary"
+                                                      title="Edit direction" aria-label="@($"Edit {row.Product}, {row.Crop}, {row.Timing}")" Enabled="@(!_busy)" Click="@(() => EditDirection(row))" />
+                                        </AuthorizeView>
+                                    </dt>
+                                    <dd>@row.Instruction</dd>
+                                }
+                            </dl>
+                        </div>
+                    }
+                </section>
+            }
+            @if (_status is { } status)
+            {
+                <section class="panel sync" aria-labelledby="sync-heading">
+                    <div class="section-heading"><h2 id="sync-heading">Library sync</h2></div>
+                    <dl class="sync-facts">
+                        <dt>Source</dt><dd>@status.Source</dd>
+                        <dt>Last good copy</dt><dd>@When(status.LastGoodUtc)</dd>
+                        <dt>In library</dt><dd>@CountLabel(status.Guides, "guide") · @CountLabel(status.Products, "product")</dd>
+                    </dl>
+                    @if (status.AlertPending) { <p class="delivery-note">Administrator email is awaiting delivery.</p> }
+                    <AuthorizeView Roles="@MetaGrowRoles.Admin">
+                        <details class="sync-controls">
+                            <summary>Manage sync</summary>
+                            <div class="sync-actions">
+                                <DxButton Text="Sync now" IconCssClass="oi oi-reload" Click="@(() => Queue(new()))" Enabled="@(!_busy)" RenderStyle="ButtonRenderStyle.Secondary" />
+                                <label for="library-folder">Replacement SharePoint folder</label>
+                                <DxTextBox InputId="library-folder" @bind-Text="_folderUrl" BindValueMode="BindValueMode.OnInput" NullText="Paste the folder link" />
+                                <DxButton Text="Reconnect folder" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && !string.IsNullOrWhiteSpace(_folderUrl))" Click="@(() => Queue(new(FolderUrl: _folderUrl)))" />
+                                @if (status.PendingInventory != null)
+                                {
+                                    <p>These guides would be removed from the current edition.</p>
+                                    <ul>@foreach (var name in status.MissingGuides) { <li>@name</li> }</ul>
+                                    <DxButton Text="Approve listed removals and sync" Enabled="@(!_busy)" Click="@(() => Queue(new(status.PendingInventory)))" />
+                                }
+                            </div>
+                        </details>
+                    </AuthorizeView>
+                </section>
+            }
+        </aside>
+    </div>
+</div>
+<AuthorizeView Roles="@MetaGrowRoles.Admin">
+    <DxPopup @bind-Visible="_editing" HeaderText="@(_original is null ? "Add direction" : "Edit direction")" Width="min(34rem, 95vw)" ShowFooter="true"
+             ShowCloseButton="@(!_busy)" CloseOnOutsideClick="false" CloseOnEscape="@(!_busy)">
+        <BodyContentTemplate Context="directionPopup">
+            <div class="direction-fields">
+                <label for="direction-product">Product</label><DxTextBox InputId="direction-product" @bind-Text="_product" BindValueMode="BindValueMode.OnInput" Enabled="@(!_busy)" />
+                <label for="direction-crop">Crop</label><DxTextBox InputId="direction-crop" @bind-Text="_crop" BindValueMode="BindValueMode.OnInput" Enabled="@(!_busy)" />
+                <label for="direction-timing">Timing</label><DxTextBox InputId="direction-timing" @bind-Text="_timing" BindValueMode="BindValueMode.OnInput" Enabled="@(!_busy)" />
+                <label for="direction-instruction">Instruction</label><DxMemo InputId="direction-instruction" @bind-Text="_instruction" BindValueMode="BindValueMode.OnInput" Rows="3" Enabled="@(!_busy)" />
+                <label for="direction-source">Source</label><DxTextBox InputId="direction-source" @bind-Text="_source" NullText="Agronomist or reference document" BindValueMode="BindValueMode.OnInput" Enabled="@(!_busy)" />
+                @if (_editorError != null) { <p role="alert" class="direction-error">@_editorError</p> }
+            </div>
+        </BodyContentTemplate>
+        <FooterContentTemplate Context="directionFooter">
+            <DxButton Text="Cancel" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _editing = false)" />
+            <DxButton Text="Save direction" Enabled="@CanSaveDirection" Click="SaveDirection" />
+        </FooterContentTemplate>
+    </DxPopup>
+</AuthorizeView>
+@code {
+    private ProductLibraryStatus? _status;
+    private ProductLibraryResults? _results;
+    private string _query = "", _appliedQuery = "", _folderUrl = "";
+    private bool _busy;
+    private bool _editing;
+    private ProductDirection? _original;
+    private string? _editEdition, _editorError;
+    private string _product = "", _crop = "", _timing = "", _instruction = "", _source = "";
+    private ProductDirection Draft => new(_product.Trim(), _crop.Trim(), _timing.Trim(), _instruction.Trim(), _source.Trim());
+    private bool CanSaveDirection => !_busy && !new[] { _product, _crop, _timing, _instruction, _source }.Any(string.IsNullOrWhiteSpace) && Draft != _original;
+    private bool IsSearch => !string.IsNullOrWhiteSpace(_appliedQuery);
+    private static string CountLabel(int count, string singular) => $"{count:N0} {singular}{(count == 1 ? "" : "s")}";
+    // Use the sync's timezone even when the API and browser run elsewhere.
+    private static readonly TimeZoneInfo _brisbane = TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane");
+    private static string When(DateTimeOffset? value) => value is { } date ? TimeZoneInfo.ConvertTime(date, _brisbane).ToString("d MMM yyyy HH:mm") + " Brisbane" : "unavailable";
+    protected override Task OnInitializedAsync() => Load();
+    private Task Load() => Run(() => Reload(_query?.Trim() ?? ""));
+    private async Task Reload(string submitted)
+    {
+        _status = await _api.Status();
+        _results = await _api.Search(submitted);
+        _appliedQuery = submitted;
+    }
+    private void EditDirection(ProductDirection? row)
+    {
+        // Pin the draft to the displayed search edition even if another admin publishes during editing.
+        _original = row;
+        _editEdition = _results?.Edition;
+        (_product, _crop, _timing, _instruction, _source) = row ?? new ProductDirection("", "", "", "", "");
+        _editorError = null;
+        _editing = true;
+    }
+    private Task SaveDirection() => Run(async () =>
+    {
+        try { await _api.SaveDirection(new(_editEdition, _original, Draft)); }
+        catch (InvalidOperationException ex) { _editorError = ex.Message; return; }
+        catch (HttpRequestException) { _editorError = "Could not confirm the save. Refresh the library to check the current edition."; return; }
+        _editing = false;
+        Toast("Direction saved", "A new library edition is available.", ToastRenderStyle.Success);
+        await Reload(_appliedQuery);
+    });
+    private Task Queue(ProductLibrarySyncRequest request) => Run(async () =>
+    {
+        await _api.Queue(request);
+        _folderUrl = "";
+        _status = await _api.Status();
+        Toast("Sync queued", "Refresh after the next minute to see the result.", ToastRenderStyle.Success);
+    });
+    private async Task Run(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true;
+        try { await action(); }
+        catch (InvalidOperationException ex) { Toast("Library request failed", ex.Message, ToastRenderStyle.Danger); }
+        catch (HttpRequestException) { Toast("Library unavailable", "Refresh to try again.", ToastRenderStyle.Danger); }
+        finally { _busy = false; }
+    }
+    private void Toast(string title, string message, ToastRenderStyle style) =>
+        _toasts.ShowToast(new ToastOptions { ProviderName = "ProductLibraryMessages", Title = title, Text = message, RenderStyle = style });
+}

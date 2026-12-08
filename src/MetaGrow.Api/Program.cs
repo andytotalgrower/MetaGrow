@@ -3,6 +3,9 @@ using System.Threading.RateLimiting;
 using MetaGrow.Api.Auth;
 using MetaGrow.Api.Data;
 using MetaGrow.Api.Services;
+using MetaGrow.Api.Services.ReportReminders;
+using MetaGrow.Api.Services.ProductReferences;
+using MetaGrow.Api.Models;
 using Metagen.Shared.Services;
 using Metagen.Shared.Configuration;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -16,6 +19,27 @@ using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddMetagenSharedSettings();
+
+var libraryOptions = builder.Configuration.GetSection("ProductLibrary").Get<ProductLibraryOptions>() ?? new();
+if (libraryOptions.BrisbaneHour is < 0 or > 23)
+    throw new InvalidOperationException("ProductLibrary:BrisbaneHour must be between 0 and 23.");
+var libraryStore = new ProductLibraryStore(Path.GetFullPath(string.IsNullOrWhiteSpace(libraryOptions.StoragePath)
+    ? "App_Data/ProductLibrary" : libraryOptions.StoragePath, builder.Environment.ContentRootPath));
+// Offline bootstrap runs before database initialisation, hosted jobs and mail registration.
+if (args.Contains("--seed-product-library"))
+{
+    if (string.IsNullOrWhiteSpace(libraryOptions.LocalSourcePath))
+        throw new InvalidOperationException("A local crop guide source is required for the initial seed.");
+    using var lease = libraryStore.Lock();
+    var seed = libraryStore.State();
+    if (seed.Edition != null) throw new InvalidOperationException("A library already exists. Use the normal sync.");
+    var origin = Path.GetFullPath(libraryOptions.LocalSourcePath);
+    var rules = ProductLibrarySync.Directions(Path.Combine(builder.Environment.ContentRootPath, "ProductReferences", "agronomist-directions.json"));
+    await ProductLibrarySync.Publish(libraryStore, seed, new LocalGuideSource(origin), origin, [], rules, DateTimeOffset.UtcNow, CancellationToken.None);
+    libraryStore.Save(seed);
+    Console.WriteLine($"Seeded {libraryStore.Edition(seed.Edition)!.Guides.Count} guides into {libraryStore.Root}.");
+    return;
+}
 
 builder.Host.UseSerilog((context, configuration) => configuration
     .ReadFrom.Configuration(context.Configuration)
@@ -87,6 +111,9 @@ builder.Services.AddSingleton<OpenAiResponseService>();
 builder.Services.AddSingleton<MetaGrow.Api.Services.SoilReports.SoilReportAiReceipts>();
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportAiActions>();
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportAiRateGrouping>();
+builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilBiologicalSuggestions>();
+builder.Services.AddHttpClient<MetaGrow.Api.Services.SoilReports.BiologicalProductClimate>(client => client.Timeout = TimeSpan.FromSeconds(6))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 // Cache the small SQLite seed projection; chemistry is always fetched with the requesting staff token.
 builder.Services.AddSingleton<MetaGrow.Api.Services.SoilReports.ISoilReportHistoricalCaseStore, MetaGrow.Api.Services.SoilReports.SoilReportHistoricalCaseStore>();
 // Approval eligibility is queried afresh; only immutable revision projections use the shared memory cache.
@@ -106,6 +133,19 @@ builder.Services.AddSingleton(graphMail);
 builder.Services.AddSingleton<IGraphMailService>(_ => new GraphMailService(new HttpClient(), graphMail));
 builder.Services.AddSingleton<MailQueue>();
 builder.Services.AddHostedService<MailDispatcher>();
+// Delivery retries and the twice-daily Brisbane digest use durable MetaGrow records.
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<ReportReminderDigest>();
+builder.Services.AddScoped<ReportReminderService>();
+builder.Services.AddHostedService<ReportReminderWorker>();
+builder.Services.AddSingleton(libraryOptions);
+builder.Services.AddSingleton(libraryStore);
+builder.Services.AddScoped<ILibraryInputs, LibraryInputs>();
+builder.Services.AddScoped<ProductLibraryService>();
+builder.Services.AddHostedService<ProductLibraryWorker>();
+// A Graph download redirect carries a short-lived URL. Follow it explicitly without bearer credentials or URL logging.
+builder.Services.AddHttpClient("CropGuideGraph").RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
 builder.Services.AddScoped<EncryptionService>();
 builder.Services.AddScoped<ISettingsService, SettingsService>();

@@ -10,6 +10,25 @@ public sealed class SoilReportAiReceipts(IDataProtectionProvider _protection)
 {
     private readonly ITimeLimitedDataProtector _protector = _protection.CreateProtector("MetaGrow.SoilReportAiActions.v1").ToTimeLimitedDataProtector();
     private readonly ITimeLimitedDataProtector _rateProtector = _protection.CreateProtector("MetaGrow.SoilReportAiRateGrouping.v1").ToTimeLimitedDataProtector();
+    // Unsaved batches issued before seasonal filtering must be regenerated before acceptance.
+    private readonly ITimeLimitedDataProtector _biologicalProtector = _protection.CreateProtector("MetaGrow.SoilBiologicalProducts.v2").ToTimeLimitedDataProtector();
+
+    // Staff can edit wording, but the product, blocks, application date and source evidence must come from this server.
+    private sealed record BiologicalReceipt(int SurveyId, string ActorId, Guid RevisionId, long Version, List<BiologicalSuggestion> Suggestions);
+    internal string IssueBiological(int survey, string actor, BiologicalRequest request, List<BiologicalSuggestion> suggestions) =>
+        _biologicalProtector.Protect(JsonSerializer.Serialize(new BiologicalReceipt(survey, actor, request.RevisionId, request.Version, suggestions)), TimeSpan.FromHours(8));
+
+    internal List<BiologicalSuggestion> ReadBiological(int survey, string actor, BiologicalReview review)
+    {
+        try
+        {
+            var receipt = JsonSerializer.Deserialize<BiologicalReceipt>(_biologicalProtector.Unprotect(review.Receipt));
+            if (receipt is not null && receipt.SurveyId == survey && receipt.ActorId == actor &&
+                receipt.RevisionId == review.RevisionId && receipt.Version == review.Version) return receipt.Suggestions;
+        }
+        catch (Exception ex) when (ex is CryptographicException or FormatException or JsonException or ArgumentException) { }
+        throw new ArgumentException("This biological product review expired or belongs to another revision. Request fresh suggestions.");
+    }
 
     public string IssueRateGrouping(SoilReportAiRateGroupingBatch batch, int surveyId, string actorId)
     {
@@ -42,7 +61,7 @@ public sealed class SoilReportAiReceipts(IDataProtectionProvider _protection)
         return _protector.Protect(payload, TimeSpan.FromHours(8));
     }
 
-    public void ValidateReview(SoilReportDocument previous, SoilReportDocument reviewed, SoilReportEdit edit, string actorId)
+    public SoilReportAiActionBatch? ValidateReview(SoilReportDocument previous, SoilReportDocument reviewed, SoilReportEdit edit, string actorId)
     {
         if (edit.AiSuggestionReceipts is null || edit.AiSuggestionReceipts.Count > 10 || edit.AiSuggestionReceipts.Any(value => value is null || value.Length > 150_000))
             throw new ArgumentException("Supply valid AI review receipts.");
@@ -52,6 +71,7 @@ public sealed class SoilReportAiReceipts(IDataProtectionProvider _protection)
         var oldSources = previous.Actions.Where(action => action.AiSource is not null)
             .Select(action => action.AiSource!).ToDictionary(source => source.SuggestionId);
         var newSources = new Dictionary<Guid, SoilReportAiActionSource>();
+        SoilReportAiActionBatch? remaining = null;
         // Decode only when a newly accepted action needs proof. Existing advice remains editable after receipt expiry.
         if (sources.Any(source => !oldSources.ContainsKey(source.SuggestionId)))
         {
@@ -68,6 +88,15 @@ public sealed class SoilReportAiReceipts(IDataProtectionProvider _protection)
                     continue;
                 foreach (var action in receipt.Batch.Actions.Where(action => action.AiSource is not null))
                     newSources[action.AiSource!.SuggestionId] = action.AiSource;
+                // Carry forward only siblings of a newly accepted, authenticated suggestion. The client
+                // selects IDs, but the advice, evidence and context all come from the protected receipt.
+                if (edit.RemainingAiSuggestionIds is { Count: > 0 } pendingIds &&
+                    receipt.Batch.Actions.Any(a => sources.Any(s => s.SuggestionId == a.AiSource?.SuggestionId && !oldSources.ContainsKey(s.SuggestionId))))
+                {
+                    receipt.Batch.Actions.RemoveAll(a => a.AiSource is null || !pendingIds.Contains(a.AiSource.SuggestionId)
+                        || sources.Any(s => s.SuggestionId == a.AiSource.SuggestionId));
+                    if (receipt.Batch.Actions.Count > 0) remaining = receipt.Batch;
+                }
             }
         }
         foreach (var action in reviewed.Actions.Where(action => action.AiSource is not null))
@@ -79,9 +108,10 @@ public sealed class SoilReportAiReceipts(IDataProtectionProvider _protection)
             action.AiSource = trusted;
         }
         // Summary-first generations retain their ordering rule; historical v1/manual reports remain compatible.
-        if (reviewed.Actions.Any(action => action.AiSource?.PromptVersion is "soil-key-actions-v2" or "soil-key-actions-v3" or "soil-key-actions-v4" or "soil-key-actions-v5")
+        if (reviewed.Actions.Any(action => action.AiSource?.PromptVersion is "soil-key-actions-v2" or "soil-key-actions-v3" or "soil-key-actions-v4" or "soil-key-actions-v5" or SoilReportAiActions._promptVersion)
             && !reviewed.Actions[0].Title.Trim().Equals("Summary", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("AI-assisted key actions must begin with a Summary. Keep or add the Summary as the first action before saving.");
+        return remaining;
     }
 
     private sealed record Receipt(int SurveyId, string ActorId, SoilReportAiActionBatch Batch);

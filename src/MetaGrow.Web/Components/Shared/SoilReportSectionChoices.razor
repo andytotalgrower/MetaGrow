@@ -19,6 +19,14 @@
                 }
             </div>
         </div>
+        @if (key == SoilReportSection.BalanceRecommendations)
+        {
+            @* This subsection moves with its parent and keeps its own setting when the parent is hidden. *@
+            <div class="section-subchoice">
+                <DxCheckBox CheckType="CheckType.Switch" Checked="@(Value.Includes(key) && Value.ShowPlannedEffect)"
+                            CheckedChanged="@((bool include) => TogglePlannedEffect(include))" Enabled="@(Enabled && Value.Includes(key))">Planned effect</DxCheckBox>
+            </div>
+        }
     }
 </div>
 @code {
@@ -27,5 +35,6 @@
     [Parameter] public bool Enabled { get; set; } = true;
     [Parameter] public bool MandatorySugarInputs { get; set; }
     private async Task Toggle(SoilReportSection section, bool include) { Value.SetIncluded(section, include); await ValueChanged.InvokeAsync(Value); }
+    private async Task TogglePlannedEffect(bool include) { Value.ShowPlannedEffect = include; await ValueChanged.InvokeAsync(Value); }
     private async Task Move(SoilReportSection section, int direction) { Value.Move(section, direction); await ValueChanged.InvokeAsync(Value); }
 }

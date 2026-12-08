@@ -1,0 +1,24 @@
+/* Keep the on-report draft visually aligned with the existing compact key-action cards. */
+.action { border-left:4px solid #639f43; padding:.35rem .75rem; margin:.5rem 0; background:var(--mg-surface-muted); }
+.action-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:.5rem; }
+.action-heading h4 { flex:1; min-width:0; margin:0 0 .15rem; font-size:1rem; overflow-wrap:anywhere; }
+.action > p { margin:0; }
+.draft-fields { display:grid; gap:.35rem; margin-top:.35rem; }
+.preserve-lines { white-space:pre-wrap; overflow-wrap:anywhere; }
+.action-tools,.draft-tools { display:flex; align-items:center; gap:.35rem; }
+.action-tools { flex:0 0 auto; }
+.draft-tools { flex-wrap:wrap; margin:.5rem 0; }
+.draft-tools small { color:var(--mg-muted); font-size:.8rem; }
+.action-tools ::deep .btn-icon-only { flex:0 0 auto; width:1.8rem; min-height:1.8rem; padding:.25rem; }
+/* Match the requested info-coloured acceptance buttons in the suggestions popup. */
+.key-action-draft ::deep .draft-accept {
+    --dxbl-btn-bg:#0dcaf0; --dxbl-btn-color:#083344; --dxbl-btn-border-color:#0dcaf0;
+    --dxbl-btn-hover-bg:#31d2f2; --dxbl-btn-hover-color:#083344; --dxbl-btn-hover-border-color:#25cff2;
+    --dxbl-btn-active-bg:#3dd5f3; --dxbl-btn-active-color:#083344; --dxbl-btn-active-border-color:#25cff2;
+}
+.action-tools ::deep .draft-accept:disabled { opacity:.45; }
+/* Mirror the double tick on the popup's Accept all button. */
+.draft-tools ::deep .ai-accept-all-icon { position:relative; width:1.5em; }
+.draft-tools ::deep .ai-accept-all-icon::before { position:relative; left:-.2em; }
+.draft-tools ::deep .ai-accept-all-icon::after { content:"\e033"; position:absolute; left:.4em; top:0; }
+@media print { .no-print { display:none !important; } }

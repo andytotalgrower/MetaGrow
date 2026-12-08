@@ -2,7 +2,7 @@
 
 @* Continuous screen tables and automatically oriented print pages share the same saved report content. *@
 <div class="online-report">
-    <SoilReportContent Document="Document" BrandKey="@BrandKey" IncludePrintFooter="IncludePrintFooter" Sections="Sections" CanEditRecommendations="CanEditRecommendations" EditRecommendations="EditRecommendations" RecommendationsEditor="RecommendationsEditor" CanGroupRecommendations="CanGroupRecommendations" GroupRecommendations="GroupRecommendations" RateGroupingBatch="RateGroupingBatch" RateGroupingBusy="RateGroupingBusy" ApplyRateGrouping="ApplyRateGrouping" CanSuggestKeyActions="CanSuggestKeyActions" SuggestKeyActions="SuggestKeyActions" KeyActionDraft="KeyActionDraft" />
+    <SoilReportContent Document="Document" BrandKey="@BrandKey" IncludePrintFooter="IncludePrintFooter" Sections="Sections" CanEditRecommendations="CanEditRecommendations" EditRecommendations="EditRecommendations" ShowBiologicalEvidence="ShowBiologicalEvidence" BiologicalEditor="BiologicalEditor" RecommendationsEditor="RecommendationsEditor" CanGroupRecommendations="CanGroupRecommendations" GroupRecommendations="GroupRecommendations" RateGroupingBatch="RateGroupingBatch" RateGroupingBusy="RateGroupingBusy" CancelRateGrouping="CancelRateGrouping" ApplyRateGrouping="ApplyRateGrouping" CanEditKeyActions="CanEditKeyActions" EditKeyActions="EditKeyActions" ChangeSavedAction="ChangeSavedAction" ChangeSavedProduct="ChangeSavedProduct" ReportVersion="ReportVersion" KeyActionDraft="KeyActionDraft" KeyActionDraftBusy="KeyActionDraftBusy" SaveKeyActionDraft="SaveKeyActionDraft" KeyActionDraftChanged="KeyActionDraftChanged" />
 </div>
 <div class="printed-report" aria-hidden="true" inert>
     <SoilReportContent Document="Document" BrandKey="@BrandKey" IncludePrintFooter="IncludePrintFooter" Sections="Sections" PrintLayout="true" />
@@ -10,6 +10,10 @@
 
 @code {
     [Parameter, EditorRequired] public SoilReportDocument Document { get; set; } = default!;
+    // Only the role-protected staff report opts in. A share stays grower-facing for every viewer.
+    [Parameter] public bool ShowBiologicalEvidence { get; set; }
+    [Parameter] public RenderFragment? BiologicalEditor { get; set; }
+    [Parameter] public EventCallback<SavedBiologicalChange> ChangeSavedProduct { get; set; }
     [Parameter] public string? BrandKey { get; set; }
     [Parameter] public SoilReportSectionPreference? Sections { get; set; }
     [Parameter] public bool IncludePrintFooter { get; set; } = true;
@@ -23,9 +27,18 @@
     [Parameter] public SoilReportAiRateGroupingBatch? RateGroupingBatch { get; set; }
     [Parameter] public bool RateGroupingBusy { get; set; }
     [Parameter] public EventCallback<SoilReportRateGroupingSelection> ApplyRateGrouping { get; set; }
+    // Only the editable screen receives a cancellation handler for its current grouping session.
+    [Parameter] public EventCallback CancelRateGrouping { get; set; }
     // The summary shortcut opens the same staff review popup; the printed copy receives no editing hooks.
-    [Parameter] public bool CanSuggestKeyActions { get; set; }
-    [Parameter] public EventCallback SuggestKeyActions { get; set; }
+    [Parameter] public bool CanEditKeyActions { get; set; }
+    [Parameter] public EventCallback EditKeyActions { get; set; }
+    // Only the editable online report receives the saved-action callback.
+    [Parameter] public long ReportVersion { get; set; }
+    [Parameter] public EventCallback<SoilReportActionChange> ChangeSavedAction { get; set; }
     // Unsaved generated actions are an online preview only; printing and shares use the immutable saved revision.
-    [Parameter] public List<SoilReportAction>? KeyActionDraft { get; set; }
+    [Parameter] public SoilReportEdit? KeyActionDraft { get; set; }
+    // Only the staff page supplies save/change callbacks; shared and printed revisions remain read-only.
+    [Parameter] public bool KeyActionDraftBusy { get; set; }
+    [Parameter] public EventCallback<List<SoilReportAction>> SaveKeyActionDraft { get; set; }
+    [Parameter] public EventCallback KeyActionDraftChanged { get; set; }
 }

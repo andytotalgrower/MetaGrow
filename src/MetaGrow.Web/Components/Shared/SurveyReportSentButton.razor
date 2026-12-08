@@ -1,0 +1,35 @@
+@using ApiModels
+@using ApiModels.MetaGrow
+@using MetaGrow.Web.Services
+@inject SurveyWorkflowClient _workflow
+@inject IToastNotificationService _toasts
+
+<DxButton Text="Mark sent to client" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Primary" Click="MarkSentAsync" Enabled="@(!_busy)" />
+@if (_busy) { <AppLoadingPanel Text="Recording delivery…" /> }
+
+@code {
+    [Parameter, EditorRequired] public MetaGrowSurveyType SurveyType { get; set; }
+    [Parameter, EditorRequired] public int SurveyId { get; set; }
+    [Parameter, EditorRequired] public DateTime ReportModificationDate { get; set; }
+    [Parameter] public EventCallback<GenericSurvey> Completed { get; set; }
+    private bool _busy;
+
+    // A staff click records a delivery made outside MetaGrow; printing or sharing never triggers it.
+    private async Task MarkSentAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var (survey, error) = await _workflow.MarkReportSentAsync(SurveyType, SurveyId, ReportModificationDate);
+            if (survey is null) throw new InvalidOperationException(error);
+            await Completed.InvokeAsync(survey);
+            _toasts.ShowToast(new ToastOptions { ProviderName = "SurveyQaMessages", Title = "Marked sent to client", RenderStyle = ToastRenderStyle.Success });
+        }
+        catch (Exception ex)
+        {
+            _toasts.ShowToast(new ToastOptions { ProviderName = "SurveyQaMessages", Title = "Delivery could not be recorded", Text = ex.Message, RenderStyle = ToastRenderStyle.Danger });
+        }
+        finally { _busy = false; }
+    }
+}

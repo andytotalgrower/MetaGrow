@@ -1,0 +1,117 @@
+@using ApiModels
+@using ApiModels.MetaGrow
+@using MetaGrow.Web.Models
+@using MetaGrow.Web.Services
+@inject SurveyWorkflowClient _workflow
+@inject IToastNotificationService _toasts
+@inject NavigationManager _navigation
+
+<DxButton Text="Complete QA" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Primary" Click="OpenAsync" Enabled="@(!_busy)" />
+<DxPopup @bind-Visible="_visible" HeaderText="Complete report QA" Width="min(420px, 94vw)" ShowFooter="true"
+         CloseOnOutsideClick="false" CloseOnEscape="@(!_busy)" ShowCloseButton="@(!_busy)">
+    <BodyContentTemplate>
+        @if (_busy)
+        {
+            <AppLoadingPanel Text="@(_reviewer is null ? "Checking QA access…" : "Completing QA…")" />
+        }
+        else if (_stale)
+        {
+            <p role="alert">The survey has changed since you opened this report. Reload it to review the current version.</p>
+        }
+        else if (_survey is not null && _reviewer is not null)
+        {
+            <p>@_reviewer.ReviewMessage(_survey)</p>
+            @if (_reviewer.CanCompleteQa(_survey))
+            {
+                <label for="report-qa-hours">QA hours</label>
+                <DxSpinEdit InputId="report-qa-hours" @bind-Value="_qaHours" Increment="0.25" MinValue="0" DisplayFormat="0.00" />
+                <small>Enter time in 15-minute increments.</small>
+            }
+        }
+    </BodyContentTemplate>
+    <FooterContentTemplate>
+        <div class="dialog-footer">
+            <DxButton Text="Cancel" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _visible = false)" />
+            @if (_stale)
+            {
+                <DxButton Text="Reload report" Click="@(() => _navigation.Refresh(true))" />
+            }
+            else
+            {
+                <DxButton Text="Complete QA" RenderStyle="ButtonRenderStyle.Primary" Enabled="@CanSubmit" Click="CompleteAsync" />
+            }
+        </div>
+    </FooterContentTemplate>
+</DxPopup>
+
+@code {
+    [Parameter, EditorRequired] public MetaGrowSurveyType SurveyType { get; set; }
+    [Parameter, EditorRequired] public int SurveyId { get; set; }
+    [Parameter, EditorRequired] public DateTime ReportModificationDate { get; set; }
+    [Parameter] public EventCallback<GenericSurvey> Completed { get; set; }
+
+    private GenericSurvey? _survey;
+    private SurveyQaReviewer? _reviewer;
+    private double _qaHours;
+    private bool _visible;
+    private bool _busy;
+    private bool _stale;
+
+    private bool CanSubmit => _visible && !_busy && !_stale && _survey is not null && _reviewer?.CanCompleteQa(_survey) == true;
+
+    private async Task OpenAsync()
+    {
+        if (_visible || _busy) return;
+        _visible = _busy = true;
+        _stale = false;
+        _survey = null;
+        _reviewer = null;
+        try
+        {
+            // Fetch QA attribution and previously recorded hours only when the reviewer asks to sign off.
+            var (survey, agronomists) = await _workflow.GetReportSurveyAsync(SurveyType, SurveyId);
+
+            // A freshly loaded editor must never authorize sign-off on an older report still on screen.
+            _stale = survey.StatusId != MultiCropSurveyStatus.AwaitingQa ||
+                ReportModificationDate == default || survey.ModificationDate != ReportModificationDate;
+            if (_stale) return;
+
+            _survey = survey;
+            _qaHours = _survey.QaHours;
+            _reviewer = await _workflow.GetReviewerAsync(survey, agronomists);
+        }
+        catch (Exception exception)
+        {
+            _visible = false;
+            ShowError(exception.Message);
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task CompleteAsync()
+    {
+        if (!CanSubmit) return;
+        _busy = true;
+        try
+        {
+            var (updated, error) = await _workflow.CompleteReportQaAsync(_survey!, _reviewer!, _qaHours);
+            if (updated is null)
+            {
+                ShowError(error!);
+                return;
+            }
+
+            _visible = false;
+            _toasts.ShowToast(new ToastOptions { ProviderName = "SurveyQaMessages", Title = "QA complete",
+                Text = "The report is ready to send.", RenderStyle = ToastRenderStyle.Success });
+            await Completed.InvokeAsync(updated);
+        }
+        catch (Exception exception) { ShowError(exception.Message); }
+        finally { _busy = false; }
+    }
+
+    private void ShowError(string message) => _toasts.ShowToast(new ToastOptions
+    {
+        ProviderName = "SurveyQaMessages", Title = "Report QA", Text = message, RenderStyle = ToastRenderStyle.Danger
+    });
+}

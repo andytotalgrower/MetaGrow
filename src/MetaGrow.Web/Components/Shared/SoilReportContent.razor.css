@@ -2,6 +2,16 @@
 .soil-sheet { background:var(--mg-surface); padding:2rem; margin:1.5rem 0; border:1px solid var(--mg-border); border-radius:12px; box-shadow:0 4px 20px #00000008; }
 /* Cover spacing belongs to its component so the same portrait composition reaches shared and printed reports. */
 .soil-sheet.cover-sheet { padding:0; overflow:hidden; }
+/* Saved products and pending suggestions use the key-action heading layout and button dimensions. */
+.biological-products ::deep .bio-item-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:.5rem; }
+.biological-products ::deep .bio-item-heading > :is(h3,h4) { flex:1; min-width:0; margin:0 0 .15rem; overflow-wrap:anywhere; }
+.biological-products ::deep .bio-item-tools { display:flex; align-items:center; flex:0 0 auto; gap:.35rem; }
+.biological-products ::deep .bio-item-tools .btn-icon-only { flex:0 0 auto; width:1.8rem; min-height:1.8rem; padding:.25rem; }
+.biological-products ::deep .bio-item-tools .draft-accept {
+    --dxbl-btn-bg:#0dcaf0; --dxbl-btn-color:#083344; --dxbl-btn-border-color:#0dcaf0;
+    --dxbl-btn-hover-bg:#31d2f2; --dxbl-btn-hover-color:#083344; --dxbl-btn-hover-border-color:#25cff2;
+    --dxbl-btn-active-bg:#3dd5f3; --dxbl-btn-active-color:#083344; --dxbl-btn-active-border-color:#25cff2;
+}
 .report-facts { display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; padding:1rem 0 1.5rem; }
 .report-facts span,.report-facts strong,.report-facts small { display:block; }
 /* The complete block list flows across columns and pages instead of imposing a fixed-size cover panel. */
@@ -13,6 +23,8 @@
 /* A compact comma-separated list preserves coverage without individual list rows. */
 .block-summary-list { font-size:.72rem; line-height:1.5; margin:0; overflow-wrap:anywhere; }
 small,.muted { font-size:.78rem; color:var(--mg-muted); }
+/* Keep the numbered report notes together below key actions on screen and in print. */
+.action-notes { margin:.5rem 0 0; padding-inline-start:1.4rem; break-inside:avoid; }
 h3 { font-size:1.2rem; margin-top:1.5rem; } h4 { font-size:1rem; margin-bottom:.4rem; }
 /* Compact action cards on screen and paper while retaining the title/body hierarchy and readable text. */
 .action { border-left:4px solid #639f43; padding:.35rem .75rem; margin:.5rem 0; background:var(--mg-surface-muted); }
@@ -63,6 +75,9 @@ td small,th small { display:block; font-size:.66rem; font-weight:400; margin-top
 .balancing-table .block-heading { position:relative; }
 .rate-column-tools { position:absolute; bottom:.15rem; left:.1rem; line-height:1; }
 .rate-row-tools { display:flex; align-items:center; justify-content:space-between; gap:.35rem; }
+/* Keep the shared AI glyph beside the product name while long names wrap inside the existing column. */
+.rate-product-label { display:inline-flex; align-items:center; gap:.25em; min-width:0; }
+.rate-product-label .icon-ai { flex:none; width:1.2em; height:1.2em; mask-size:contain; }
 .ai-rate-row > th { color:var(--mg-info-text); }
 .rate-column-tools ::deep .rate-apply-icon,.rate-row-tools ::deep .rate-apply-icon { min-width:18px; min-height:18px; padding:1px; font-size:10px; line-height:1; }
 .rate-column-tools ::deep .rate-apply-icon { width:18px; height:18px; }

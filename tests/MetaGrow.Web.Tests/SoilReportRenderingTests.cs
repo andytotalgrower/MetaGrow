@@ -1,10 +1,13 @@
 using System.Text.RegularExpressions;
 using System.Text.Json;
+using System.Security.Claims;
+using ApiModels.MetaGrow;
 using DevExpress.Blazor;
 using MetaGrow.Shared.Models;
 using MetaGrow.Web.Components.Shared;
 using MetaGrow.Web.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -14,6 +17,60 @@ namespace MetaGrow.Web.Tests;
 
 public sealed class SoilReportRenderingTests
 {
+    [Theory]
+    [InlineData(MetaGrowRoles.Admin, true)]
+    [InlineData(MetaGrowRoles.AgricultureManager, true)]
+    [InlineData(MetaGrowRoles.Agronomist, true)]
+    [InlineData(MetaGrowRoles.Accountant, false)]
+    [InlineData(null, false)]
+    public async Task Biological_advice_follows_balancing_and_prints_only_accepted_grower_wording(string? role, bool allowed)
+    {
+        var report = Example();
+        var instruction = new ProductDirection("Setbest", "Avocado", "Flowering", "Private original direction", "Internal source");
+        report.Status = "Awaiting QA";
+        var evidence = new BiologicalEvidence("edition", instruction, new(2026, 12, 8), [], "SILO point", "Crop window", "Rainfall detail");
+        // Preserve the reviewed dates on the grower copy even when staff evidence is hidden.
+        var accepted = new BiologicalSuggestion(Guid.NewGuid(), "Setbest", "Avocado", "Flowering", [1], "Reviewed grower advice", evidence, true,
+            new(new(2027, 1, 1), new(2027, 1, 8)));
+        report.BiologicalProducts = [accepted, accepted with { Accepted = false, Text = "Dismissed direction" }];
+        RenderFragment timingNote = builder => builder.AddContent(0, "Private timing note");
+        var screen = await Render(report, staffEvidence: true, role: role, biologicalEditor: timingNote);
+        Assert.Equal(allowed, screen.Contains("Private timing note"));
+        Assert.Equal(allowed, screen.Contains("Delete biological product: Setbest"));
+        Assert.Equal(allowed, screen.Contains("Edit biological product: Setbest"));
+        Assert.Equal(allowed, screen.Contains("Private original direction"));
+        // Exercise a shared screen with the full staff document to verify the renderer also protects evidence.
+        var shared = await Render(report, role: role, biologicalEditor: timingNote);
+        Assert.DoesNotContain("Private timing note", shared);
+        Assert.DoesNotContain("Delete biological product:", shared);
+        Assert.Contains("Reviewed grower advice", shared);
+        Assert.DoesNotContain("Private original direction", shared);
+        Assert.DoesNotContain("product-evidence", shared);
+        var print = await Render(report, print: true, staffEvidence: true, role: role, biologicalEditor: timingNote);
+        Assert.DoesNotContain("Private timing note", print);
+        Assert.DoesNotContain("Edit biological product:", print);
+        Assert.Contains("Reviewed grower advice", print);
+        Assert.Contains("1 Jan 2027", print);
+        Assert.Contains("8 Jan 2027", print);
+        Assert.DoesNotContain("Private original direction", print);
+        Assert.DoesNotContain("Dismissed direction", print);
+        Assert.DoesNotContain("Refresh suggestions", print);
+        foreach (var view in new[] { screen, shared, print })
+        {
+            var headings = new[] { ">Key Actions</h3>", ">Soil Balance Recommendations</h2>", ">Biological Products</h2>", ">Status Overview</h2>" };
+            var positions = headings.Select(heading => view.IndexOf(heading, StringComparison.Ordinal)).ToList();
+            Assert.DoesNotContain(-1, positions);
+            Assert.Equal(positions.Order(), positions);
+        }
+        // Dismissed suggestions alone must never create a grower heading or a blank printed sheet.
+        report.Status = "Approved";
+        Assert.DoesNotContain("Delete biological product:", await Render(report, staffEvidence: true, role: role, biologicalEditor: timingNote));
+        report.BiologicalProducts.Remove(accepted);
+        Assert.DoesNotContain(">Biological Products</h2>", await Render(report, role: role));
+        Assert.DoesNotContain(">Biological Products</h2>", await Render(report, print: true, role: role));
+        report.Options.IncludeSoil = false;
+        Assert.DoesNotContain("Biological Products", await Render(report));
+    }
     [Theory]
     [InlineData(true, true, "Soil And Tissue Report", "Soil_Tissue")]
     [InlineData(true, false, "Soil Nutrient Balance Report", "Soil")]
@@ -453,7 +510,7 @@ public sealed class SoilReportRenderingTests
         var balancing = Regex.Matches(html, ">Soil Balance Recommendations</h2>");
         Assert.Single(requirements);
         Assert.Single(balancing);
-        Assert.True(requirements[^1].Index < balancing[0].Index);
+        Assert.True(balancing[0].Index < requirements[0].Index);
         // Wide reports scroll horizontally instead of repeating the same table on another card.
         foreach (var kind in new[] { "requirements", "balancing" })
         {
@@ -673,8 +730,8 @@ public sealed class SoilReportRenderingTests
         var html = await Render(report, print);
         var landscape = Regex.Matches(html, "<section class=\"soil-sheet amount-sheet landscape-sheet\"[^>]*>.*?</section>", RegexOptions.Singleline);
         Assert.Equal(2, landscape.Count);
-        Assert.Contains(">Theoretical Elemental Requirements</h2>", landscape[0].Value);
-        Assert.Contains(">Soil Balance Recommendations</h2>", landscape[1].Value);
+        Assert.Contains(">Soil Balance Recommendations</h2>", landscape[0].Value);
+        Assert.Contains(">Theoretical Elemental Requirements</h2>", landscape[1].Value);
         Assert.Contains("@page soil-landscape { size: A4 landscape", html);
         Assert.Contains("size: A4 portrait", html);
         Assert.Contains("width: 238mm", html); // The landscape footer uses the wider sheet too.
@@ -866,29 +923,40 @@ public sealed class SoilReportRenderingTests
         {
             ["Document"] = report,
             ["CanEditRecommendations"] = true,
-            ["CanSuggestKeyActions"] = true,
+            ["CanEditKeyActions"] = true,
             ["RecommendationsEditor"] = (RenderFragment)(builder => builder.AddMarkupContent(0, "<div data-grid-draft>Unsaved grid</div>"))
         }))).ToHtmlString());
         Assert.Single(Regex.Matches(html, "data-grid-draft"));
         Assert.Contains("printed-report", html);
         // The summary shortcut belongs to the authenticated screen, not the second print copy.
-        Assert.Single(Regex.Matches(html, ">Suggestions<"));
+        Assert.Single(Regex.Matches(html, "aria-label=\"Edit key actions\""));
         var shared = await Render(report);
         Assert.DoesNotContain(">Edit<", shared);
         Assert.DoesNotContain("data-grid-draft", shared);
-        Assert.DoesNotContain(">Suggestions<", shared);
+        Assert.DoesNotContain("aria-label=\"Edit key actions\"", shared);
     }
 
-    private static async Task<string> Render(SoilReportDocument document, bool print = false, SoilReportSectionPreference? sections = null)
+    // Supply the same cascading principal that the report uses when testing role-gated staff content.
+    private sealed class Viewer(string? _role) : AuthenticationStateProvider
+    {
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() => Task.FromResult(new AuthenticationState(
+            new ClaimsPrincipal(_role is null ? new ClaimsIdentity() : new ClaimsIdentity([new Claim(ClaimTypes.Role, _role)], "Test"))));
+    }
+
+    private static async Task<string> Render(SoilReportDocument document, bool print = false, SoilReportSectionPreference? sections = null, bool staffEvidence = false, string? role = null, RenderFragment? biologicalEditor = null)
     {
         var collection = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime, NoJavaScript>();
         // Historical rows now use the same DevExpress services as the interactive/shared report host.
+        collection.AddAuthorizationCore();
+        collection.AddCascadingAuthenticationState();
+        collection.AddSingleton<AuthenticationStateProvider>(new Viewer(role));
         collection.AddDevExpressBlazor();
         collection.AddSingleton<NavigationManager, TestNavigation>();
         await using var services = collection.BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         return await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<SoilReportContent>(ParameterView.FromDictionary(
-            new Dictionary<string, object?> { ["Document"] = document, ["BrandKey"] = ReportBranding.TotalGrowerServicesKey, ["PrintLayout"] = print, ["Sections"] = sections }))).ToHtmlString());
+            new Dictionary<string, object?> { ["Document"] = document, ["BrandKey"] = ReportBranding.TotalGrowerServicesKey, ["PrintLayout"] = print, ["Sections"] = sections, ["ShowBiologicalEvidence"] = staffEvidence, ["BiologicalEditor"] = biologicalEditor,
+                ["ChangeSavedProduct"] = EventCallback.Factory.Create<SavedBiologicalChange>(new object(), _ => { }) }))).ToHtmlString());
     }
 
     [Fact]

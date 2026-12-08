@@ -11,6 +11,10 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<SoilReportState> SoilReportStates => Set<SoilReportState>();
     public DbSet<SoilReportRevision> SoilReportRevisions => Set<SoilReportRevision>();
     public DbSet<SoilReportAudit> SoilReportAudits => Set<SoilReportAudit>();
+    public DbSet<SoilReportDelivery> SoilReportDeliveries => Set<SoilReportDelivery>();
+    public DbSet<ReportReminderSchedule> ReportReminderSchedules => Set<ReportReminderSchedule>();
+    public DbSet<ReportReminderRun> ReportReminderRuns => Set<ReportReminderRun>();
+    public DbSet<ReportReminderRecipient> ReportReminderRecipients => Set<ReportReminderRecipient>();
     public DbSet<PropertyDeletionRequest> PropertyDeletionRequests => Set<PropertyDeletionRequest>();
     public DbSet<PropertyMergeRequest> PropertyMergeRequests => Set<PropertyMergeRequest>();
     public DbSet<SampleSurveyDeletionRequest> SampleSurveyDeletionRequests => Set<SampleSurveyDeletionRequest>();
@@ -25,6 +29,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         base.OnModelCreating(builder);
         SoilReportDefinitionMapping.Configure(builder);
         SoilReportMapping.Configure(builder);
+        ReportReminderMapping.Configure(builder);
         // Defaults are shared by template while personal overrides remain in Identity's existing tokens.
         builder.Entity<SoilReportSectionDefault>(entity =>
         {

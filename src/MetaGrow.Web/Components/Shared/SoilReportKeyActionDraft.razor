@@ -1,0 +1,135 @@
+@using MetaGrow.Shared.Models
+@using MetaGrow.Shared.Services
+
+@* This is an online review of the unsaved draft; only the parent can save a report revision. *@
+<div class="key-action-draft">
+    @if (CanReview || EditActionsButton is not null)
+    {
+        <div class="draft-tools no-print">
+            @if (_editingAction is null) { @EditActionsButton }
+            @if (CanReview)
+            {
+                <DxButton Text="Accept all" IconCssClass="oi oi-check ai-accept-all-icon" CssClass="draft-accept" RenderStyle="ButtonRenderStyle.Info"
+                          Enabled="@(!Busy && CanAcceptEdit && Draft.Actions.Count > 0)" Click="AcceptAll" />
+                <small role="status" aria-live="polite">@ProgressText</small>
+            }
+        </div>
+    }
+    @foreach (var action in Draft.Actions)
+    {
+        <div class="action" @key="action">
+            <div class="action-heading">
+                <h4>@action.Title</h4>
+                @if (CanReview)
+                {
+                    <div class="action-tools no-print">
+                        @if (_editingAction == action)
+                        {
+                            <DxButton IconCssClass="oi oi-x" CssClass="btn-icon-only" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary"
+                                      aria-label="@($"Cancel edit: {action.Title}")" title="Cancel edit" Enabled="@(!Busy)" Click="CancelEdit" />
+                        }
+                        else
+                        {
+                            <DxButton IconCssClass="oi oi-pencil" CssClass="btn-icon-only" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary"
+                                      aria-label="@($"Edit action: {action.Title}")" title="Edit wording" Enabled="@(!Busy && _editingAction is null)" Click="@(() => BeginEdit(action))" />
+                        }
+                        <DxButton IconCssClass="oi oi-check" CssClass="draft-accept btn-icon-only" RenderStyle="ButtonRenderStyle.Info" SizeMode="SizeMode.Small"
+                                  aria-label="@($"Accept action: {action.Title}")" title="@($"Accept action: {action.Title}")"
+                                  Enabled="@(!Busy && (_editingAction is null || _editingAction == action && CanAcceptEdit))" Click="@(() => Accept(action))" />
+                        <DxButton IconCssClass="oi oi-trash" CssClass="btn-icon-only" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Text" SizeMode="SizeMode.Small"
+                                  aria-label="@($"Delete action: {action.Title}")" title="@DeleteTitle(action)"
+                                  Enabled="@CanDelete(action)" Click="@(() => Delete(action))" />
+                    </div>
+                }
+            </div>
+            @if (CanReview && _editingAction == action)
+            {
+                <div class="draft-fields">
+                    @if (!IsSummary(action))
+                    {
+                        <DxTextBox @bind-Text="_editedTitle" aria-label="Action heading" MaxLength="120" Enabled="@(!Busy)" BindValueMode="BindValueMode.OnInput" />
+                    }
+                    <DxMemo @bind-Text="_editedText" aria-label="Action wording" MaxLength="5000" Rows="3" Enabled="@(!Busy)" BindValueMode="BindValueMode.OnInput" />
+                    @if (!CanAcceptEdit) { <small role="status">Enter a heading and advice. The opening action keeps the Summary heading.</small> }
+                </div>
+            }
+            else { <p class="preserve-lines">@SoilReportActionNotes.DisplayText(action)</p> }
+        </div>
+    }
+</div>
+
+@if (CanReview) { <ConfirmDialog @ref="_confirm" /> }
+
+@code {
+    private ConfirmDialog? _confirm;
+    [Parameter, EditorRequired] public SoilReportEdit Draft { get; set; } = default!;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool CanReview { get; set; }
+    [Parameter] public RenderFragment? EditActionsButton { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+    [Parameter] public EventCallback<List<SoilReportAction>> SaveRequested { get; set; }
+    private SoilReportAction? _editingAction;
+    private string _editedTitle = "", _editedText = "";
+    // Keep edits separate until acceptance so Cancel restores the previous wording and review status.
+    private bool CanAcceptEdit => _editingAction is null || (!string.IsNullOrWhiteSpace(_editedTitle)
+        && !string.IsNullOrWhiteSpace(_editedText) && (IsSummary(_editingAction) || !_editedTitle.Trim().Equals("Summary", StringComparison.OrdinalIgnoreCase)));
+
+    private string ProgressText => _editingAction is not null ? "Accept the edited wording or cancel the edit."
+        : Draft.Actions.Count == 0 ? "No draft actions remain."
+        : $"{Draft.Actions.Count} action{(Draft.Actions.Count == 1 ? "" : "s")} awaiting review.";
+
+    private void BeginEdit(SoilReportAction action)
+    {
+        if (!CanReview || Busy || _editingAction is not null || !Draft.Actions.Contains(action)) return;
+        _editingAction = action;
+        _editedTitle = action.Title;
+        _editedText = action.Text;
+    }
+    private void CancelEdit() { if (CanReview && !Busy) _editingAction = null; }
+    private void ApplyWording(SoilReportAction action)
+    {
+        // Only the agronomist's final wording changes. The signed original and evidence remain on AiSource.
+        action.Title = _editedTitle.Trim();
+        action.Text = _editedText.Trim();
+        _editingAction = null;
+    }
+    private static bool IsSummary(SoilReportAction action) => action.Title.Trim().Equals("Summary", StringComparison.OrdinalIgnoreCase);
+    private bool CanDelete(SoilReportAction action) => CanReview && !Busy && Draft.Actions.Contains(action)
+        && (!IsSummary(action) || Draft.Actions.Count == 1);
+    private string DeleteTitle(SoilReportAction action) => IsSummary(action) && Draft.Actions.Count > 1
+        ? "Keep the opening Summary while detailed actions remain."
+        : $"Delete action: {action.Title}";
+
+    private async Task Accept(SoilReportAction action)
+    {
+        // Keep the pending card available until the parent receives the saved revision.
+        if (!CanReview || Busy || !Draft.Actions.Contains(action) || action.AiSource is null
+            || action.AiSource.SuggestionId == Guid.Empty || (_editingAction is not null && _editingAction != action)) return;
+        if (_editingAction == action)
+        {
+            if (!CanAcceptEdit) return;
+            ApplyWording(action);
+        }
+        await SaveRequested.InvokeAsync([action]);
+    }
+
+    private async Task Delete(SoilReportAction action)
+    {
+        // The draft can be replaced while the confirmation is open. Recheck membership before removal.
+        if (!CanDelete(action) || _confirm is null ||
+            !await _confirm.ShowAsync($"Remove “{action.Title}” from the suggested actions?", "Delete key action", "Delete", true) ||
+            !CanDelete(action)) return;
+        Draft.Actions.Remove(action);
+        if (_editingAction == action) _editingAction = null;
+        // A batch receipt remains necessary for surviving proposals; an empty draft has no provenance to save.
+        if (Draft.Actions.Count == 0) Draft.AiSuggestionReceipts.Clear();
+        await Changed.InvokeAsync();
+    }
+
+    private async Task AcceptAll()
+    {
+        if (!CanReview || Busy || !CanAcceptEdit) return;
+        if (_editingAction is { } editing) ApplyWording(editing);
+        if (Draft.Actions.Count > 0) await SaveRequested.InvokeAsync([.. Draft.Actions]);
+    }
+}

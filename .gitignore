@@ -496,3 +496,5 @@ src/MetaGrow.Api/App_Data/keys/
 # Local historical recommendation corpus, journals and replacement copies contain customer source data.
 /src/MetaGrow.Api/App_Data/References/*.sqlite*
 /src/MetaGrow.Api/App_Data/References/*.db*
+# Locally imported crop guides and alert state belong to this installation.
+/src/MetaGrow.Api/App_Data/ProductLibrary/

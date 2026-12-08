@@ -14,18 +14,18 @@ public static class SoilReportAmountLayoutService
     // Amount tables inherit the report's 1.4 print line height at Status Overview's data size.
     private const double _amountLineHeight = SoilReportPrintLayout._amountPrintFontSize * 25.4 / 72 * 1.4;
 
-    public static SoilReportAmountLayout Layout(SoilReportDocument document, SoilReportSection section)
+    public static SoilReportAmountLayout Layout(SoilReportDocument document, SoilReportSection section, bool showPlannedEffect = true)
     {
         if (section is not (SoilReportSection.RequiredAmounts or SoilReportSection.BalanceRecommendations))
             throw new ArgumentOutOfRangeException(nameof(section));
-        var portrait = Pages(document, section, false);
-        var landscape = Pages(document, section, true);
+        var portrait = Pages(document, section, false, showPlannedEffect);
+        var landscape = Pages(document, section, true, showPlannedEffect);
         // A wider page is worthwhile only when the entire section needs fewer pages, including notes.
         return landscape.Sum(page => page.EstimatedPageCount) < portrait.Sum(page => page.EstimatedPageCount)
             ? new(true, landscape) : new(false, portrait);
     }
 
-    public static SoilReportAmountPage ScreenPage(SoilReportDocument document, SoilReportSection section)
+    public static SoilReportAmountPage ScreenPage(SoilReportDocument document, SoilReportSection section, bool showPlannedEffect = true)
     {
         // Keep screen tables continuous; the selected print orientation determines their card width.
         var page = new SoilReportAmountPage(document.ReportedBlocks.ToArray());
@@ -34,12 +34,12 @@ public static class SoilReportAmountLayoutService
         {
             page.Products.AddRange(Products(page.Blocks)); page.Contributions.AddRange(Contributions(page.Blocks));
             page.Adjustments.AddRange(Adjustments(page.Blocks));
-            page.ShowPlannedEffects = SoilReportPlannedEffects.Build(document, page.Blocks).Count > 0;
+            page.ShowPlannedEffects = showPlannedEffect && SoilReportPlannedEffects.Build(document, page.Blocks).Count > 0;
         }
         return page;
     }
 
-    private static List<SoilReportAmountPage> Pages(SoilReportDocument document, SoilReportSection section, bool landscape)
+    private static List<SoilReportAmountPage> Pages(SoilReportDocument document, SoilReportSection section, bool landscape, bool showPlannedEffect)
     {
         var pages = new List<SoilReportAmountPage>();
         var reportedBlocks = document.ReportedBlocks.ToArray();
@@ -52,7 +52,7 @@ public static class SoilReportAmountLayoutService
             : Products(reportedBlocks).Any() || contributions.Length > 0;
         // A reviewed zero application can leave a real shortfall. Keep its block columns readable
         // even when there are no product rows to trigger the normal recommendation grouping.
-        var hasPlannedEffects = section == SoilReportSection.BalanceRecommendations
+        var hasPlannedEffects = showPlannedEffect && section == SoilReportSection.BalanceRecommendations
             && SoilReportPlannedEffects.Build(document, reportedBlocks).Count > 0;
         var width = landscape ? _landscapeWidth : _portraitWidth;
         var height = landscape ? _landscapeHeight : _portraitHeight;
@@ -114,7 +114,8 @@ public static class SoilReportAmountLayoutService
                     Reserve(Math.Ceiling(TextWidth(text) / width * 1.2) * 4.45 + 7);
                     page.Adjustments.Add(adjustment);
                 }
-                var plannedEffectRows = SoilReportPlannedEffects.Build(document, blocks).Count;
+                // Hidden projections reserve no print space and cannot create an effect-only continuation page.
+                var plannedEffectRows = hasPlannedEffects ? SoilReportPlannedEffects.Build(document, blocks).Count : 0;
                 if (plannedEffectRows > 0)
                 {
                     // Keep the compact matrix together after all final rates and adjustment reasons.

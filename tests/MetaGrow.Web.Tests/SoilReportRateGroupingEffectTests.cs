@@ -31,6 +31,7 @@ public sealed class SoilReportRateGroupingEffectTests
     [InlineData("row", 40, 20, 40, 60)]
     [InlineData("column", 40, 40, 60, 60)]
     [InlineData("all", 40, 40, 40, 40)]
+    [InlineData("preview only", 20, 20, 60, 60)]
     public async Task Applying_a_row_column_or_all_refreshes_effects_from_the_saved_workspace_without_reopening_the_report(
         string scope, double potassium1, double boron1, double potassium3, double boron3)
     {
@@ -46,7 +47,7 @@ public sealed class SoilReportRateGroupingEffectTests
         var remaining = scope == "all" ? null : Batch(after);
         if (remaining is not null)
             remaining.Changes.RemoveAll(change => scope == "row" ? change.Product == selection.Product : change.LabSoilId == 1);
-        await VerifyApply(before, after, preview, remaining, selection, potassium1, boron1, potassium3, boron3);
+        await VerifyApply(before, after, preview, remaining, selection, potassium1, boron1, potassium3, boron3, scope == "preview only");
     }
 
     [Fact]
@@ -62,10 +63,17 @@ public sealed class SoilReportRateGroupingEffectTests
 
     private static async Task VerifyApply(SoilReportWorkspace before, SoilReportWorkspace after,
         SoilReportAiRateGroupingBatch preview, SoilReportAiRateGroupingBatch? remaining,
-        SoilReportRateGroupingSelection selection, double potassium1, double boron1, double potassium3, double boron3)
+        SoilReportRateGroupingSelection selection, double potassium1, double boron1, double potassium3, double boron3, bool previewOnly = false)
     {
+        // A manual override must retain its reason when undoing grouping. The other rates start at their calculations.
+        foreach (var item in before.Document!.Blocks.SelectMany(block => block.Recommendations))
+            item.CalculatedRate = item.Rate;
+        var manual = before.Document.Blocks[0].Recommendations[1];
+        manual.CalculatedRate = 50; manual.Overridden = true; manual.Reason = "Reviewed application limit";
         var original = JsonSerializer.Serialize(before);
-        using var transport = new ApplyResponse(new(after, remaining));
+        var restored = JsonSerializer.Deserialize<SoilReportWorkspace>(original)!;
+        restored.Document!.Id = Guid.NewGuid(); restored.Document.Revision = 3; restored.Settings.Version = 9;
+        using var transport = new ApplyResponse(new(after, remaining), restored);
         var tokens = new ServerTokenStore(new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())), new EphemeralDataProtectionProvider());
         await tokens.SetAsync("group-effect-test", new("test-access", DateTime.UtcNow.AddMinutes(15), "test-refresh"));
         var factory = new ClientFactory(transport);
@@ -75,6 +83,10 @@ public sealed class SoilReportRateGroupingEffectTests
         var activator = new PageActivator(before, preview);
         var collection = new ServiceCollection().AddLogging();
         collection.AddDevExpressBlazor();
+        // The staff report also renders role-aware controls alongside the rates table.
+        collection.AddAuthorizationCore();
+        collection.AddCascadingAuthenticationState();
+        collection.AddSingleton<AuthenticationStateProvider>(authentication);
         collection.AddSingleton<IComponentActivator>(activator);
         collection.AddSingleton(api);
         collection.AddSingleton(new SoilReportSectionPreferenceApiClient(factory, authentication, tokenService));
@@ -92,6 +104,19 @@ public sealed class SoilReportRateGroupingEffectTests
         Assert.Equal(0, transport.Calls);
 
         var page = activator.Page!;
+        Task Cancel() => renderer.Dispatcher.InvokeAsync(() => activator.CancelButton.Click.InvokeAsync(new MouseEventArgs()));
+        Assert.Contains("aria-label=\"Cancel rate grouping\"", initialHtml);
+        if (previewOnly)
+        {
+            await Cancel();
+            Assert.Equal(0, transport.Calls);
+            Assert.Null(transport.RestoreRequest);
+            var cancelled = await renderer.Dispatcher.InvokeAsync(root.ToHtmlString);
+            Assert.DoesNotContain("aria-label=\"Cancel rate grouping\"", cancelled);
+            Assert.DoesNotContain("Potassium Elemental proposed AI rates", cancelled);
+            Assert.Equal(original, JsonSerializer.Serialize(before));
+            return;
+        }
         await renderer.Dispatcher.InvokeAsync(async () =>
         {
             // Dispatch through Blazor's event path so the real Apply handler's asynchronous
@@ -118,6 +143,28 @@ public sealed class SoilReportRateGroupingEffectTests
         AssertCell(updatedHtml, "Boron", 2, boron3);
         Assert.Equal(remaining?.RevisionId, (typeof(SoilReport).GetField("_rateGroupingBatch", _hidden)!.GetValue(page) as SoilReportAiRateGroupingBatch)?.RevisionId);
         Assert.Equal(original, JsonSerializer.Serialize(before));
+        Assert.Contains("aria-label=\"Cancel rate grouping\"", updatedHtml);
+        if (selection.Product is not null && remaining is not null)
+        {
+            // Applying the rest of a partial run must retain the first revision's overrides for Cancel.
+            after = Workspace(40, 40, 40, 40, 3);
+            transport.ApplyResult = new(after, null);
+            await renderer.Dispatcher.InvokeAsync(() => EventCallback.Factory.Create<SoilReportRateGroupingSelection>(page,
+                value => (Task)typeof(SoilReport).GetMethod("ApplyGroupedRates", _hidden)!.Invoke(page, [value])!).InvokeAsync(new()));
+        }
+        await Cancel();
+        Assert.NotNull(transport.RestoreRequest);
+        Assert.Equal(after.Document!.Id, transport.RestoreRequest.ExpectedRevisionId);
+        Assert.Equal(after.Settings.Version, transport.RestoreRequest.ExpectedVersion);
+        var originalOverride = Assert.Single(transport.RestoreRequest.Overrides);
+        Assert.Equal(manual.Product, originalOverride.Product);
+        Assert.Equal(manual.Rate, originalOverride.Rate);
+        Assert.Equal(manual.Reason, originalOverride.Reason);
+        var restoredHtml = await renderer.Dispatcher.InvokeAsync(root.ToHtmlString);
+        Assert.DoesNotContain("aria-label=\"Cancel rate grouping\"", restoredHtml);
+        Assert.DoesNotContain("Potassium Elemental proposed AI rates", restoredHtml);
+        AssertCell(restoredHtml, "Boron", 0, 20);
+        AssertCell(restoredHtml, "Boron", 2, 60);
     }
 
     private static void AssertCell(string html, string label, int index, double? percent)
@@ -162,9 +209,13 @@ public sealed class SoilReportRateGroupingEffectTests
     private sealed class PageActivator(SoilReportWorkspace _initial, SoilReportAiRateGroupingBatch _preview) : IComponentActivator
     {
         public SoilReport? Page { get; private set; }
+        private readonly List<DxButton> _buttons = [];
+        public DxButton CancelButton => _buttons.Last(button => button.Attributes?.TryGetValue("aria-label", out var label) == true
+            && Equals(label, "Cancel rate grouping"));
         public IComponent CreateInstance(Type type)
         {
             var component = (IComponent)Activator.CreateInstance(type)!;
+            if (component is DxButton button) _buttons.Add(button);
             if (component is SoilReport page)
             {
                 // HtmlRenderer does not run interactive OnAfterRender/Load. Seed a saved workspace
@@ -180,17 +231,25 @@ public sealed class SoilReportRateGroupingEffectTests
             return component;
         }
     }
-    private sealed class ApplyResponse(SoilReportAiRateGroupingResult _result) : HttpMessageHandler
+    private sealed class ApplyResponse(SoilReportAiRateGroupingResult _result, SoilReportWorkspace _restored) : HttpMessageHandler
     {
         public int Calls { get; private set; }
         public SoilReportAiRateGroupingApply? Request { get; private set; }
+        public SoilReportEdit? RestoreRequest { get; private set; }
+        public SoilReportAiRateGroupingResult ApplyResult { get; set; } = _result;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (request.Method == HttpMethod.Put)
+            {
+                Assert.Equal("/soil-reports/10", request.RequestUri!.AbsolutePath);
+                RestoreRequest = await request.Content!.ReadFromJsonAsync<SoilReportEdit>(cancellationToken);
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(_restored) };
+            }
             Assert.Equal("/soil-reports/10/ai-rate-grouping/apply", request.RequestUri!.AbsolutePath);
             Assert.Equal(HttpMethod.Post, request.Method);
             Assert.Equal("test-access", request.Headers.Authorization?.Parameter);
             Calls++; Request = await request.Content!.ReadFromJsonAsync<SoilReportAiRateGroupingApply>(cancellationToken);
-            return new(HttpStatusCode.OK) { Content = JsonContent.Create(_result) };
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(ApplyResult) };
         }
     }
     private sealed class ClientFactory(HttpMessageHandler _handler) : IHttpClientFactory

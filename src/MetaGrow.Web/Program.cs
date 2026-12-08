@@ -55,6 +55,8 @@ builder.Services.AddScoped<SessionCookieEvents>();
 builder.Services.AddScoped<AuthApiClient>();
 builder.Services.AddScoped<ApiTokenService>();
 builder.Services.AddScoped<AccountApiClient>();
+// The report and editor use the same reviewer identity and workflow transition.
+builder.Services.AddScoped<SurveyWorkflowClient>();
 builder.Services.AddScoped<IAccountSettingsBackend, MetaGrowAccountSettingsBackend>();
 builder.Services.AddMetagenAccountSettings(options =>
 {
@@ -66,6 +68,7 @@ builder.Services.AddScoped<ReportShareApiClient>();
 builder.Services.AddScoped<IReportPreferenceApiClient, ReportPreferenceApiClient>();
 builder.Services.AddScoped<SoilReportSectionPreferenceApiClient>();
 builder.Services.AddScoped<SoilReportDefinitionApiClient>();
+builder.Services.AddScoped<ProductLibraryApiClient>();
 builder.Services.AddScoped<SoilReportApiClient>();
 builder.Services.AddScoped<PropertyDeletionApiClient>();
 builder.Services.AddScoped<PropertyMergeApiClient>();
@@ -135,6 +138,7 @@ app.MapGet("/downloads/surveys/multicrop/{surveyId:int}/pbd", async (int surveyI
 }).RequireAuthorization();
 app.MapMultiCropPhotoEndpoints();
 app.MapBananaPhotoEndpoints();
+app.MapProductGuideDownloads();
 app.MapStaticAssets();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode().AllowAnonymous();
 app.MapAccountEndpoints();

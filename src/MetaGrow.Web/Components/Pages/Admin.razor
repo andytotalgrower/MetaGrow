@@ -1,17 +1,18 @@
 @page "/admin"
 @attribute [Authorize]
+@using ApiModels.MetaGrow
 @using MetaGrow.Web.Components.Pages.Index
 <PageTitle>Administration | MetaGrow</PageTitle>
 <div class="admin-page">
     <header class="mg-hero">
         <span class="mg-eyebrow">MetaGrow work area</span>
         <h1>Administration</h1>
-        <p>Manage application settings and reference lists.</p>
+        <p>Manage application settings and references.</p>
         <hr class="mg-keyline" />
     </header>
     <ReportBrandPreferenceEditor />
     @* Personal preferences are available to every user; management remains restricted. *@
-    <AuthorizeView Roles="@(ApiModels.MetaGrow.MetaGrowRoles.Admin + "," + ApiModels.MetaGrow.MetaGrowRoles.AgricultureManager)" Context="administrator">
+    <AuthorizeView Roles="@(MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager)">
     <section aria-labelledby="survey-setup-heading">
         <h2 id="survey-setup-heading">Survey configuration</h2>
         <div class="tiles">
@@ -20,11 +21,17 @@
             <IndexTile NavigateUrl="/admin/soil-report-defaults" Title="Soil report defaults" Description="Set the default report sections for each soil template." IconCssClass="icon-settings" />
         </div>
     </section>
+    </AuthorizeView>
+    @* Agronomists can browse the library; each maintenance tile retains its management role gate. *@
+    <AuthorizeView Roles="@(MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist)" Context="referenceReader">
     <section aria-labelledby="reference-heading">
-        <h2 id="reference-heading">Reference lists</h2>
+        <h2 id="reference-heading">References</h2>
         <div class="tiles">
-            <IndexTile NavigateUrl="/admin/action-lists" Title="Actions list" Description="Maintain survey actions by survey type and category." IconCssClass="icon-settings" />
-            <AuthorizeView Roles="@ApiModels.MetaGrow.MetaGrowRoles.Admin">
+            <IndexTile NavigateUrl="/admin/product-library" Title="Product reference library" Description="Find crop guides, product directions and sync status." IconCssClass="icon-settings" />
+            <AuthorizeView Roles="@(MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager)">
+                <IndexTile NavigateUrl="/admin/action-lists" Title="Actions list" Description="Maintain survey actions by survey type and category." IconCssClass="icon-settings" />
+            </AuthorizeView>
+            <AuthorizeView Roles="@MetaGrowRoles.Admin">
                 <IndexTile NavigateUrl="/admin/crop-types" Title="Crop types" Description="Maintain crops and their parent groups." IconCssClass="icon-settings" />
                 <IndexTile NavigateUrl="/farms/report-groups" Title="Reporting groups" Description="Manage groups of farms for combined crop monitoring reports." IconCssClass="icon-settings" />
             </AuthorizeView>

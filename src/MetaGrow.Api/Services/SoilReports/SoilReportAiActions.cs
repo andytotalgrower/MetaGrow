@@ -10,7 +10,7 @@ namespace MetaGrow.Api.Services.SoilReports;
 /// <summary>Only summarises the report's supplied evidence; agronomists remain responsible for accepting its wording.</summary>
 public sealed class SoilReportAiActions(OpenAiResponseService _openAi, SoilReportHistoricalRecommendations _history)
 {
-    public const string _promptVersion = "soil-key-actions-v5";
+    public const string _promptVersion = "soil-key-actions-v6";
     private const string _instructions = """
         Draft concise key action groups for an agronomist reviewing a MetaGrow soil/tissue report.
         ALWAYS begin with a Summary, followed by relevant, more detailed product/nutrient action groups.

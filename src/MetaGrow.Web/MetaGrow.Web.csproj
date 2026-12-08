@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
+    <Compile Include="..\ServerShared\TgsApiConnection.cs" Link="Services\TgsApiConnection.cs" />
     <PackageReference Include="DevExpress.Blazor" Version="26.1.*" />
     <PackageReference Include="Microsoft.Extensions.Caching.SqlServer" Version="10.0.14" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="10.0.14" />

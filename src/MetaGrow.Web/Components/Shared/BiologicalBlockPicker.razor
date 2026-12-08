@@ -1,0 +1,23 @@
+@using MetaGrow.Shared.Models
+
+@* All product forms use the report's block order and wrap whole checkbox labels on narrow screens. *@
+<fieldset class="block-picker">
+    <legend>@Label</legend>
+    <div class="block-options">
+        @foreach (var block in Blocks)
+        {
+            <DxCheckBox @key="block.LabSoilId" SizeMode="SizeMode.Small" Checked="@Selected.Contains(block.LabSoilId)" Enabled="Enabled"
+                        CheckedChanged="@((bool selected) => SelectionChanged.InvokeAsync((block.LabSoilId, selected)))">
+                <span class="block-name">@block.Name</span>
+            </DxCheckBox>
+        }
+    </div>
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public IEnumerable<SoilReportBlock> Blocks { get; set; } = [];
+    [Parameter, EditorRequired] public HashSet<int> Selected { get; set; } = [];
+    [Parameter] public EventCallback<(int Id, bool Selected)> SelectionChanged { get; set; }
+    [Parameter] public bool Enabled { get; set; } = true;
+}

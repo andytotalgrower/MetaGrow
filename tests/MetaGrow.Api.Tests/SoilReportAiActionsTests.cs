@@ -49,7 +49,7 @@ public sealed class SoilReportAiActionsTests
         var json = JsonSerializer.Serialize(new { summary = new { text = summary, fact_ids = new[] { "F1" } },
             actions = new[] { new { title = "Sulphur", text, fact_ids = new[] { "F1" } } } });
         if (!valid) Assert.Throws<InvalidOperationException>(() => SoilReportAiActions.Parse(json, "model", document, 3, SoilReportAiContextBuilder.Build(document)));
-        else Assert.Equal("soil-key-actions-v5", SoilReportAiActions.Parse(json, "model", document, 3, SoilReportAiContextBuilder.Build(document)).PromptVersion);
+        else Assert.Equal("soil-key-actions-v6", SoilReportAiActions.Parse(json, "model", document, 3, SoilReportAiContextBuilder.Build(document)).PromptVersion);
     }
 
     [Theory]
@@ -226,13 +226,33 @@ public sealed class SoilReportAiActionsTests
         await Assert.ThrowsAsync<ArgumentException>(() => service.Edit(10, edit, actor));
         var batch = SoilReportAiActions.Parse("""{"summary":{"text":"A clear basis for targeted improvement.","fact_ids":["F1"]},"actions":[]}""",
             "model", document, edit.ExpectedVersion, SoilReportAiContextBuilder.Build(document));
-        edit.Actions = batch.Actions; edit.AiSuggestionReceipts = [receipts.Issue(batch, 10, actor.Id)];
+        // Accept the opening Summary first. Only a signed sibling may continue into the next revision.
+        var detail = Clone(batch.Actions[0]);
+        detail.Title = "Sulphur";
+        detail.AiSource!.SuggestionId = Guid.NewGuid();
+        detail.AiSource.OriginalTitle = detail.Title;
+        batch.Actions.Add(detail);
+        var originalReceipt = receipts.Issue(batch, 10, actor.Id);
+        edit.Actions = [batch.Actions[0]];
+        edit.AiSuggestionReceipts = [originalReceipt];
+        edit.RemainingAiSuggestionIds = [detail.AiSource.SuggestionId, Guid.NewGuid()];
         workspace = await service.Edit(10, edit, actor);
         Assert.Equal("Ready for QA", workspace.Document!.Status); Assert.NotEqual(submittedId, workspace.Document.Id);
         Assert.Equal("Summary", workspace.Document.Actions[0].Title);
         Assert.Equal(frozen, (await database.SoilReportRevisions.AsNoTracking().SingleAsync(item => item.Id == submittedId)).DocumentJson);
         Assert.Contains(await database.SoilReportAudits.ToListAsync(), audit => audit.Action == "return"
             && audit.PreviousStatus == "Awaiting QA" && audit.RevisionId == workspace.Document.Id);
+        var remaining = Assert.IsType<SoilReportAiActionBatch>(workspace.RemainingKeyActionSuggestions);
+        Assert.Equal(detail.AiSource.SuggestionId, Assert.Single(remaining.Actions).AiSource!.SuggestionId);
+        var next = Edit(workspace.Document, workspace.Settings.Version);
+        next.Reason = "Accepted the remaining suggestion.";
+        next.Actions.Add(remaining.Actions.Single());
+        next.AiSuggestionReceipts = [originalReceipt];
+        await Assert.ThrowsAsync<ArgumentException>(() => service.Edit(10, next, actor));
+        next.AiSuggestionReceipts = [remaining.Receipt];
+        workspace = await service.Edit(10, next, actor);
+        Assert.Null(workspace.RemainingKeyActionSuggestions);
+        Assert.Equal(new[] { "Summary", "Sulphur" }, workspace.Document!.Actions.Select(action => action.Title));
         // Once actions exist on a submitted revision, normal workflow protection applies again.
         workspace = await service.Transition(10, new() { Action = "submit", PreviewConfirmed = true,
             ExpectedRevisionId = workspace.Document.Id, ExpectedVersion = workspace.Settings.Version, Note = "Resubmitted" }, actor, "test");
@@ -240,10 +260,76 @@ public sealed class SoilReportAiActionsTests
     }
 
     [Theory]
+    [InlineData("Editing")]
+    [InlineData("Ready for QA")]
+    [InlineData("Awaiting QA")]
+    [InlineData("Approved")]
+    public async Task Saved_action_changes_preserve_evidence_and_rates_and_require_the_current_unapproved_revision(string status)
+    {
+        await using var library = await SoilReportApprovedHistoricalCaseStoreTests.ApprovedLibrary.Create();
+        var saved = await library.AddReport(status: status, edit: (_, doc) =>
+            doc.Actions[1].AiSource = new() { SuggestionId = Guid.NewGuid(), OriginalText = "Original advice" });
+        var api = DispatchProxy.Create<ITgsApiService, SoilReportTests.SoilInputs>();
+        ((SoilReportTests.SoilInputs)(object)api).SourceData = saved.Source;
+        var service = new SoilReportService(library.Database, api, new(library.Database), NullLogger<SoilReportService>.Instance);
+        var actor = new SoilReportActor("staff", "staff@example.test", false);
+        var change = new SoilReportActionChange(saved.Document.Id, saved.State.Version, 1, false, "Calcium", "Reviewed wording.");
+        if (status == "Approved")
+        {
+            await Assert.ThrowsAsync<ArgumentException>(() => service.ChangeAction(10, change, actor));
+            await Assert.ThrowsAsync<ArgumentException>(() => service.ChangeAction(10, change with { Delete = true }, actor));
+            Assert.Equal(1, await library.Database.SoilReportRevisions.CountAsync());
+            return;
+        }
+        await Assert.ThrowsAsync<ArgumentException>(() => service.ChangeAction(10, change with { ActionIndex = 0, Delete = true }, actor));
+        var edited = await service.ChangeAction(10, change, actor);
+        Assert.Equal("Ready for QA", edited.Document!.Status);
+        Assert.Equal("Calcium", edited.Document.Actions[1].Title);
+        Assert.Equal("Reviewed wording.", edited.Document.Actions[1].Text);
+        Assert.Equal(JsonSerializer.Serialize(saved.Document.Actions[1].AiSource), JsonSerializer.Serialize(edited.Document.Actions[1].AiSource));
+        Assert.Equal(JsonSerializer.Serialize(saved.Document.Blocks), JsonSerializer.Serialize(edited.Document.Blocks));
+        Assert.Equal(status == "Awaiting QA", await library.Database.SoilReportAudits.AnyAsync(row => row.Action == "return"));
+        // An index from the old revision must never remove an action in the new revision.
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => service.ChangeAction(10, change with { Delete = true }, actor));
+        var removed = await service.ChangeAction(10, change with { Delete = true, ExpectedRevisionId = edited.Document.Id,
+            ExpectedVersion = edited.Settings.Version }, actor);
+        Assert.Equal("Summary", Assert.Single(removed.Document!.Actions).Title);
+        var original = await library.Database.SoilReportRevisions.AsNoTracking().SingleAsync(row => row.Id == saved.Document.Id);
+        Assert.Equal("Lime", JsonSerializer.Deserialize<SoilReportDocument>(original.DocumentJson)!.Actions[1].Title);
+    }
+
+    [Fact]
+    public async Task Moving_saved_actions_preserves_their_contents_and_pins_the_opening_summary()
+    {
+        await using var library = await SoilReportApprovedHistoricalCaseStoreTests.ApprovedLibrary.Create();
+        var saved = await library.AddReport(status: "Awaiting QA", edit: (_, doc) =>
+            doc.Actions.Add(new() { Title = "Boron", Text = "Reviewed wording", AiSource = new() { SuggestionId = Guid.NewGuid() } }));
+        var api = DispatchProxy.Create<ITgsApiService, SoilReportTests.SoilInputs>();
+        ((SoilReportTests.SoilInputs)(object)api).SourceData = saved.Source;
+        var service = new SoilReportService(library.Database, api, new(library.Database), NullLogger<SoilReportService>.Instance);
+        var actor = new SoilReportActor("staff", "staff@example.test", false);
+        var move = new SoilReportActionChange(saved.Document.Id, saved.State.Version, 2, false, MoveOffset: -1);
+        // Invalid direct API requests must not create revisions or withdraw a submitted report.
+        foreach (var invalid in new[] { move with { ActionIndex = 0, MoveOffset = 1 }, move with { ActionIndex = 1 },
+            move with { MoveOffset = 1 }, move with { MoveOffset = -2 }, move with { Delete = true }, move with { Text = "Another edit" } })
+            await Assert.ThrowsAsync<ArgumentException>(() => service.ChangeAction(10, invalid, actor));
+        Assert.Equal(1, await library.Database.SoilReportRevisions.CountAsync());
+        var moved = await service.ChangeAction(10, move, actor);
+        Assert.Equal("Ready for QA", moved.Document!.Status);
+        Assert.Equal(new[] { "Summary", "Boron", "Lime" }, moved.Document.Actions.Select(action => action.Title));
+        Assert.Equal(JsonSerializer.Serialize(saved.Document.Actions[2]), JsonSerializer.Serialize(moved.Document.Actions[1]));
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => service.ChangeAction(10, move, actor));
+        var restored = await service.ChangeAction(10, move with { ExpectedRevisionId = moved.Document.Id,
+            ExpectedVersion = moved.Settings.Version, ActionIndex = 1, MoveOffset = 1 }, actor);
+        Assert.Equal(JsonSerializer.Serialize(saved.Document.Actions), JsonSerializer.Serialize(restored.Document!.Actions));
+    }
+
+    [Theory]
     [InlineData("soil-key-actions-v2")]
     [InlineData("soil-key-actions-v3")]
     [InlineData("soil-key-actions-v4")]
     [InlineData("soil-key-actions-v5")]
+    [InlineData("soil-key-actions-v6")]
     public void Receipts_allow_human_edits_replace_untrusted_metadata_and_reject_changed_context_or_actor(string promptVersion)
     {
         var previous = Document(); var reviewed = Clone(previous); var receipts = new SoilReportAiReceipts(new EphemeralDataProtectionProvider());
@@ -316,6 +402,8 @@ public sealed class SoilReportAiActionsTests
             { SurveyId = 10, ReportArea = MetaGrowReportAreas.Soil, SoilRevisionId = saved.Document.Id })).Result).Value);
         var access = Assert.IsType<SharedReportAccess>(Assert.IsType<OkObjectResult>((await shares.Resolve(share.Id, new() { Token = share.Token! })).Result).Value);
         Assert.Null(Assert.Single(access.SoilReport!.Actions).AiSource);
+        // The public report can render the common note without exposing the signed product evidence.
+        Assert.True(access.SoilReport.ShowProductTableActionNote);
         Assert.NotNull(Assert.Single(JsonSerializer.Deserialize<SoilReportDocument>((await database.SoilReportRevisions.AsNoTracking()
             .SingleAsync(revision => revision.Id == saved.Document.Id)).DocumentJson)!.Actions).AiSource);
         edit.ExpectedRevisionId = saved.Document.Id; edit.ExpectedVersion = saved.Settings.Version;

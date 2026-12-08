@@ -1,0 +1,88 @@
+@using MetaGrow.Shared.Models
+@using MetaGrow.Shared.Services
+
+@for (var i = 0; i < Document.Actions.Count; i++)
+{
+    var index = i;
+    var action = Document.Actions[index];
+    var summary = SoilReportActionChange.IsOpeningSummary(Document, index);
+    var keepSummary = summary && Document.Actions.Count > 1;
+    <div class="action" @key="action">
+        <div class="action-heading">
+            <h4>@action.Title</h4>
+            @if (_selected is null)
+            {
+                <DxButton IconCssClass="oi oi-arrow-top" CssClass="btn-icon-only" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Text"
+                          aria-label="@($"Move action up: {action.Title}")" title="Move action up" Enabled="@CanMove(index, -1)" Click="@(() => Move(index, -1))" />
+                <DxButton IconCssClass="oi oi-arrow-bottom" CssClass="btn-icon-only" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Text"
+                          aria-label="@($"Move action down: {action.Title}")" title="Move action down" Enabled="@CanMove(index, 1)" Click="@(() => Move(index, 1))" />
+                <DxButton IconCssClass="oi oi-pencil" CssClass="btn-icon-only" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary"
+                          aria-label="@($"Edit action: {action.Title}")" title="Edit wording" Enabled="@(!Busy)" Click="@(() => BeginEdit(index))" />
+                <DxButton IconCssClass="oi oi-trash" CssClass="btn-icon-only" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Text"
+                          aria-label="@($"Delete action: {action.Title}")" title="@(keepSummary ? "Keep the opening Summary while detailed actions remain." : "Delete action")"
+                          Enabled="@(!Busy && !keepSummary)" Click="@(() => Delete(index))" />
+            }
+        </div>
+        @if (_selected != index)
+        {
+            <p class="preserve-lines">@SoilReportActionNotes.DisplayText(action)</p>
+        }
+        else
+        {
+            <div class="saved-action-fields">
+                @if (!summary)
+                {
+                    <DxTextBox @bind-Text="_title" BindValueMode="BindValueMode.OnInput" MaxLength="120" aria-label="Action heading" Enabled="@(!Busy)" />
+                }
+                <DxMemo @bind-Text="_text" BindValueMode="BindValueMode.OnInput" MaxLength="5000" Rows="3" aria-label="Action wording" Enabled="@(!Busy)" />
+                <div>
+                    <DxButton Text="Save" RenderStyle="ButtonRenderStyle.Info"
+                              SizeMode="SizeMode.Small" Enabled="@(!Busy && CanSave(action))" Click="Save" />
+                    <DxButton Text="Cancel" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!Busy)" Click="@(() => _selected = null)" />
+                </div>
+            </div>
+        }
+    </div>
+}
+
+<ConfirmDialog @ref="_confirm" />
+
+@code {
+    [Parameter, EditorRequired] public SoilReportDocument Document { get; set; } = default!;
+    [Parameter] public long Version { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<SoilReportActionChange> Changed { get; set; }
+    private int? _selected;
+    private ConfirmDialog? _confirm;
+    private string _title = "", _text = "";
+
+    // Submit the direction against the displayed revision; the returned workspace supplies the saved order.
+    private bool CanMove(int index, int offset) => !Busy && _selected is null && SoilReportActionChange.CanMove(Document.Actions, index, offset);
+    private Task Move(int index, int offset) => CanMove(index, offset)
+        ? Changed.InvokeAsync(new SoilReportActionChange(Document.Id, Version, index, false, MoveOffset: offset))
+        : Task.CompletedTask;
+
+    // Keep one local edit buffer until a successful save replaces this revision or the user cancels.
+    private void BeginEdit(int index)
+    {
+        _selected = index;
+        _title = Document.Actions[index].Title;
+        _text = Document.Actions[index].Text;
+    }
+
+    private bool CanSave(SoilReportAction action) => !string.IsNullOrWhiteSpace(_title) && !string.IsNullOrWhiteSpace(_text)
+        && (_title.Trim() != action.Title || _text.Trim() != action.Text);
+
+    private async Task Delete(int index)
+    {
+        if (Busy || _confirm is null || (SoilReportActionChange.IsOpeningSummary(Document, index) && Document.Actions.Count > 1)) return;
+        // Capture the original revision before opening the popup so a delayed confirmation cannot delete a newer row.
+        var change = new SoilReportActionChange(Document.Id, Version, index, true);
+        if (await _confirm.ShowAsync($"Remove “{Document.Actions[index].Title}” and save a new report revision?", "Delete key action", "Delete", true) && !Busy)
+            await Changed.InvokeAsync(change);
+    }
+
+    private Task Save() => _selected is int index && !Busy && CanSave(Document.Actions[index])
+        ? Changed.InvokeAsync(new SoilReportActionChange(Document.Id, Version, index, false, _title, _text))
+        : Task.CompletedTask;
+}

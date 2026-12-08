@@ -5,11 +5,18 @@ using MetaGrow.Web.Components.Shared;
 using MetaGrow.Web.Services;
 using Metagen.Shared.Services;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Microsoft.JSInterop;
 using System.Reflection;
+using System.Security.Claims;
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -20,6 +27,225 @@ namespace MetaGrow.Web.Tests;
 
 public class SurveyReportParityTests
 {
+    [Theory]
+    [InlineData(MultiCropSurveyStatus.Complete)]
+    [InlineData(MultiCropSurveyStatus.ReadyToSend)]
+    public async Task Photo_editing_follows_completion_on_both_reports_and_direct_editor_links(int status)
+    {
+        var api = DispatchProxy.Create<ITgsApiService, PhotoStatusApi>();
+        ((PhotoStatusApi)api).Status = status;
+        var complete = status == MultiCropSurveyStatus.Complete;
+        var preferences = new TestReportPreferences(ReportBranding.MetagenKey);
+        var multi = new MultiCropOnlineReportDto { SurveyId = 58101, StatusId = status };
+        var banana = new BananaOnlineReportDto { SurveyId = 42, StatusId = status };
+        foreach (var html in new[] {
+            await RenderParameters<MultiCropReport>(new() { ["Report"] = multi }, preferences),
+            await RenderParameters<BananaReport>(new() { ["Report"] = banana }, preferences) })
+        {
+            Assert.Equal(!complete, html.Contains("aria-label=\"Edit photos\""));
+        }
+
+        // Open the photo editor directly, as a staff member could with a saved bookmark.
+        foreach (var html in new[] {
+            await RenderParameters<MultiCropPhotos>(new() { ["SurveyId"] = 58101 }, api: api),
+            await RenderParameters<BananaPhotos>(new() { ["SurveyId"] = 42 }, api: api) })
+        {
+            Assert.Equal(complete, html.Contains("Photos are read-only"));
+            Assert.Equal(!complete, html.Contains("photo-upload-card"));
+            Assert.Equal(!complete, html.Contains("existing-photos"));
+        }
+    }
+
+    public class PhotoStatusApi : DispatchProxy
+    {
+        public int Status { get; set; }
+        protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+        {
+            nameof(ITgsApiService.GetBananaOnlineReport) => Task.FromResult(new BananaOnlineReportDto { SurveyId = 42, StatusId = Status }),
+            nameof(ITgsApiService.GetBananaSurveyEditor) => Task.FromResult(new BananaSurveyEditorDto { Survey = new() { SurveyId = 42, StatusId = Status } }),
+            nameof(ITgsApiService.GetMultiCropOnlineReport) => Task.FromResult(new MultiCropOnlineReportDto { SurveyId = 58101, StatusId = Status }),
+            _ => throw new NotSupportedException(method?.Name)
+        };
+    }
+
+    [Theory]
+    [InlineData(true, MultiCropSurveyStatus.AwaitingQa, true)]
+    [InlineData(false, MultiCropSurveyStatus.InProgress, true)]
+    [InlineData(false, MultiCropSurveyStatus.ReadyToSend, true)]
+    [InlineData(true, MultiCropSurveyStatus.ReadyToSend, true)]
+    [InlineData(false, MultiCropSurveyStatus.ReadyToSend, false)]
+    [InlineData(false, MultiCropSurveyStatus.AwaitingQa, false)]
+    public async Task Report_qa_is_only_available_on_versioned_internal_reports_awaiting_review(bool shared, int status, bool versioned)
+    {
+        var version = versioned ? DateTime.Today : default;
+        var preferences = new TestReportPreferences(ReportBranding.MetagenKey);
+        var multiCrop = new MultiCropOnlineReportDto { SurveyId = 42, StatusId = status, ModificationDate = version };
+        var banana = new BananaOnlineReportDto { SurveyId = 42, StatusId = status, ModificationDate = version };
+        var multiHtml = await RenderParameters<MultiCropReport>(new() { ["Report"] = multiCrop, ["Shared"] = shared }, preferences);
+        var bananaHtml = await RenderParameters<BananaReport>(new() { ["Report"] = banana, ["Shared"] = shared }, preferences);
+        foreach (var html in new[] { multiHtml, bananaHtml })
+        {
+            Assert.DoesNotContain("Complete QA", html);
+            Assert.Equal(!shared && versioned && status == MultiCropSurveyStatus.ReadyToSend, html.Contains("Mark sent to client"));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, 11, false, 0.75, true)]
+    [InlineData(true, 11, false, 0.75, true)]
+    [InlineData(false, 10, false, 0.75, false)]
+    [InlineData(true, 10, false, 0.75, false)] // Assigned agronomist cannot independently sign off.
+    [InlineData(false, 11, true, 0.75, false)]
+    [InlineData(true, 11, true, 0.75, false)]  // The report predates a survey edit.
+    [InlineData(false, 11, false, 0.3, false)]
+    [InlineData(true, 11, false, 0.3, false)]  // Typed hours must also be quarter hours.
+    [InlineData(false, 0, false, 0.25, true, true)]
+    [InlineData(true, 0, false, 0.25, true, true)] // Admin creator with no linked agronomist.
+    public async Task Completing_qa_from_the_report_uses_the_reviewed_version(
+        bool banana, int reviewerId, bool stale, double hours, bool succeeds, bool adminCreator = false)
+    {
+        var api = DispatchProxy.Create<ITgsApiService, ReportQaApi>();
+        var transport = (ReportQaApi)api;
+        GenericSurvey survey = banana ? new BananaSurvey() : new MultiCropSurvey();
+        survey.SurveyId = 42;
+        survey.AgronomistId = 10;
+        survey.StatusId = MultiCropSurveyStatus.AwaitingQa;
+        survey.ModificationDate = new DateTime(2026, 12, 1, 15, 30, 0);
+        survey.QaHours = 0.5;
+        transport.Survey = survey;
+        if (reviewerId > 0)
+            transport.Agronomists.Add(new() { StaffId = reviewerId, Email = "reviewer@example.test", StaffName = "Reviewer" });
+        if (adminCreator) survey.CreatedBy = "reviewer@example.test";
+        var reportVersion = stale ? survey.ModificationDate.AddMinutes(-5) : survey.ModificationDate;
+        var multiCropReport = new MultiCropOnlineReportDto { SurveyId = survey.SurveyId, StatusId = survey.StatusId, ModificationDate = reportVersion };
+        var bananaReport = new BananaOnlineReportDto { SurveyId = survey.SurveyId, StatusId = survey.StatusId, ModificationDate = reportVersion,
+            StatusName = MultiCropSurveyStatus.Name(survey.StatusId) };
+        var collection = new ServiceCollection().AddLogging();
+        collection.AddDevExpressBlazor();
+        collection.AddSingleton(api);
+        collection.AddSingleton<IJSRuntime, NoJavaScript>();
+        collection.AddSingleton<NavigationManager, TestNavigation>();
+        collection.AddSingleton<IReportPreferenceApiClient>(new TestReportPreferences(ReportBranding.MetagenKey));
+        collection.AddSingleton(new ReportShareApiClient(null!, null!, null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<ReportShareApiClient>.Instance));
+        collection.AddSingleton<IComponentActivator, ReportQaActivator>();
+        // The reviewer's primary email is sufficient, with no additional addresses from the account API.
+        var accounts = new AccountApiClient(null!, new HttpContextAccessor(), null!);
+        var store = new ServerTokenStore(new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())),
+            new EphemeralDataProtectionProvider());
+        await store.SetAsync("qa-test", new("qa-access", DateTime.UtcNow.AddMinutes(15), "qa-refresh"));
+        collection.AddSingleton(new SurveyWorkflowClient(new QaAuthentication(adminCreator), accounts, new ApiTokenService(store, null!), api));
+
+        await using var services = collection.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        await renderer.Dispatcher.InvokeAsync(async () =>
+        {
+            var parameters = ParameterView.FromDictionary(new Dictionary<string, object?>
+                { ["Report"] = banana ? bananaReport : multiCropReport, ["SurveyId"] = survey.SurveyId });
+            var output = banana ? await renderer.RenderComponentAsync<BananaReport>(parameters)
+                : await renderer.RenderComponentAsync<MultiCropReport>(parameters);
+            Assert.Contains("Complete QA", output.ToHtmlString());
+            var popup = ((ReportQaActivator)services.GetRequiredService<IComponentActivator>()).Popup!;
+            const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+            await (Task)typeof(SurveyReportQa).GetMethod("OpenAsync", hidden)!.Invoke(popup, null)!;
+            var hoursField = typeof(SurveyReportQa).GetField("_qaHours", hidden)!;
+            if (!stale) Assert.Equal(survey.QaHours, (double)hoursField.GetValue(popup)!);
+            hoursField.SetValue(popup, hours);
+            await (Task)typeof(SurveyReportQa).GetMethod("CompleteAsync", hidden)!.Invoke(popup, null)!;
+
+            var expectedStatus = succeeds ? MultiCropSurveyStatus.ReadyToSend : MultiCropSurveyStatus.AwaitingQa;
+            Assert.Equal(expectedStatus, banana ? bananaReport.StatusId : multiCropReport.StatusId);
+            if (banana) Assert.Contains(MultiCropSurveyStatus.Name(expectedStatus), output.ToHtmlString());
+            Assert.Equal(!succeeds, output.ToHtmlString().Contains("Complete QA", StringComparison.Ordinal));
+            if (!succeeds) { Assert.Empty(transport.Transitions); return; }
+            // The two typed endpoints accept the same audit fields and concurrency token.
+            Assert.Equivalent(new { Action = MultiCropSurveyWorkflowAction.CompleteQa, ExpectedModificationDate = reportVersion,
+                ActingAgronomistId = adminCreator ? survey.AgronomistId : reviewerId, ModifiedBy = "reviewer@example.test", QaHours = hours
+            }, Assert.Single(transport.Transitions), strict: true);
+            Assert.Equal(adminCreator ? "qa-access" : null, transport.AccessToken);
+
+            // The report can now record delivery without reopening the editor. A later survey edit
+            // must block a stale click even though the report still displays the ready-to-send button.
+            var delivery = ((ReportQaActivator)services.GetRequiredService<IComponentActivator>()).Delivery!;
+            var markSent = typeof(SurveyReportSentButton).GetMethod("MarkSentAsync", hidden)!;
+            var approvedVersion = survey.ModificationDate;
+            Assert.Equal(approvedVersion, delivery.ReportModificationDate);
+            survey.ModificationDate = approvedVersion.AddMinutes(1);
+            await (Task)markSent.Invoke(delivery, null)!;
+            Assert.Single(transport.Transitions);
+            survey.ModificationDate = approvedVersion;
+            await (Task)markSent.Invoke(delivery, null)!;
+            Assert.Equal(2, transport.Transitions.Count);
+            Assert.Equal(MultiCropSurveyStatus.Complete, banana ? bananaReport.StatusId : multiCropReport.StatusId);
+            Assert.DoesNotContain("Mark sent to client", output.ToHtmlString());
+            Assert.DoesNotContain("aria-label=\"Edit photos\"", output.ToHtmlString());
+        });
+    }
+
+    private sealed class ReportQaActivator(IServiceProvider _services) : IComponentActivator
+    {
+        public SurveyReportQa? Popup { get; private set; }
+        public SurveyReportSentButton? Delivery { get; private set; }
+        public IComponent CreateInstance(Type type)
+        {
+            var component = (IComponent)ActivatorUtilities.CreateInstance(_services, type);
+            if (component is SurveyReportQa popup) Popup = popup;
+            if (component is SurveyReportSentButton delivery) Delivery = delivery;
+            return component;
+        }
+    }
+
+    private sealed class QaAuthentication(bool _admin) : AuthenticationStateProvider
+    {
+        public override Task<AuthenticationState> GetAuthenticationStateAsync()
+        {
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.Email, "reviewer@example.test"),
+                new Claim(AuthConstants.SessionClaim, "qa-test"),
+                new Claim(ClaimTypes.Role, _admin ? "Admin" : "Agronomist")], "test");
+            return Task.FromResult(new AuthenticationState(new ClaimsPrincipal(identity)));
+        }
+    }
+
+    public class ReportQaApi : DispatchProxy
+    {
+        public GenericSurvey Survey { get; set; } = null!;
+        public List<Staff> Agronomists { get; } = [];
+        public List<object> Transitions { get; } = [];
+        public string? AccessToken { get; private set; }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            // A report sign-off must never call the endpoint that saves survey edits.
+            Assert.Equal(Survey.SurveyId, (int)args![0]!);
+            if (Survey is BananaSurvey banana)
+            {
+                if (method!.Name == nameof(ITgsApiService.GetBananaSurveyEditor))
+                    return Task.FromResult(new BananaSurveyEditorDto { Survey = banana, Agronomists = Agronomists });
+                Assert.Equal(nameof(ITgsApiService.TransitionBananaSurvey), method.Name);
+                var request = Assert.IsType<BananaSurveyTransitionRequest>(args[1]);
+                Transitions.Add(request);
+                AccessToken = (string?)args[2];
+                Apply(request.Action, request.ExpectedModificationDate);
+                return Task.FromResult(new BananaSurveyEditorDto { Survey = banana });
+            }
+
+            if (method!.Name == nameof(ITgsApiService.GetMultiCropSurveyEditor))
+                return Task.FromResult(new MultiCropSurveyEditorDto { Survey = (MultiCropSurvey)Survey, Agronomists = Agronomists });
+            Assert.Equal(nameof(ITgsApiService.TransitionMultiCropSurvey), method.Name);
+            var multiRequest = Assert.IsType<MultiCropSurveyTransitionRequest>(args[1]);
+            Transitions.Add(multiRequest);
+            AccessToken = (string?)args[2];
+            Apply(multiRequest.Action, multiRequest.ExpectedModificationDate);
+            return Task.FromResult(new MultiCropSurveyEditorDto { Survey = (MultiCropSurvey)Survey });
+        }
+
+        private void Apply(MultiCropSurveyWorkflowAction action, DateTime? version)
+        {
+            Assert.Equal(Survey.ModificationDate, version);
+            Survey.StatusId = MultiCropSurveyWorkflow.GetTargetStatus(Survey.StatusId, action)!.Value;
+            Survey.ModificationDate = Survey.ModificationDate.AddSeconds(1);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -576,13 +802,15 @@ public class SurveyReportParityTests
     private static Task<string> Render<T>(object report) where T : IComponent =>
         RenderParameters<T>(new() { ["Report"] = report, ["Shared"] = true });
 
-    private static async Task<string> RenderParameters<T>(Dictionary<string, object?> parameters, IReportPreferenceApiClient? preferences = null) where T : IComponent
+    private static async Task<string> RenderParameters<T>(Dictionary<string, object?> parameters, IReportPreferenceApiClient? preferences = null, ITgsApiService? api = null) where T : IComponent
     {
         var collection = new ServiceCollection().AddLogging();
         collection.AddDevExpressBlazor();
-        collection.AddSingleton(DispatchProxy.Create<ITgsApiService, EmptyProxy>());
+        collection.AddSingleton(api ?? DispatchProxy.Create<ITgsApiService, EmptyProxy>());
         collection.AddSingleton<IJSRuntime, NoJavaScript>();
         collection.AddSingleton(preferences ?? DispatchProxy.Create<IReportPreferenceApiClient, EmptyProxy>());
+        // The delivery action reads its versioned survey only when clicked.
+        collection.AddSingleton(new SurveyWorkflowClient(null!, null!, null!, null!));
         // The unopened sharing dialog does not issue API requests during report rendering.
         collection.AddSingleton(new ReportShareApiClient(null!, null!, null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<ReportShareApiClient>.Instance));
         collection.AddSingleton<NavigationManager, TestNavigation>();

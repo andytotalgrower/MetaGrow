@@ -44,8 +44,12 @@
                           aria-label="Back to surveys" title="Back to surveys" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToSurveys" />
                 <DxButton IconCssClass="oi oi-pencil" SizeMode="SizeMode.Small" CssClass="mg-grid-icon-button"
                           aria-label="Edit survey" title="Edit survey" RenderStyle="ButtonRenderStyle.Secondary" Click="EditSurvey" />
-                <DxButton IconCssClass="oi oi-image" SizeMode="SizeMode.Small" CssClass="mg-grid-icon-button"
-                          aria-label="Edit photos" title="Edit photos" RenderStyle="ButtonRenderStyle.Secondary" Click="ManagePhotos" />
+                @* The photo gallery stays available after delivery, but its editing toolbar is closed. *@
+                @if (_report.StatusId != MultiCropSurveyStatus.Complete)
+                {
+                    <DxButton IconCssClass="oi oi-image" SizeMode="SizeMode.Small" CssClass="mg-grid-icon-button"
+                              aria-label="Edit photos" title="Edit photos" RenderStyle="ButtonRenderStyle.Secondary" Click="ManagePhotos" />
+                }
                 <ReportShareButton SurveyId="@_report.SurveyId" PropertyName="@_report.PropertyName" IconOnly="true" />
             }
             @* Name the brand selector for assistive technology without taking up toolbar space. *@
@@ -66,10 +70,26 @@
                       Click="PrintReportAsync" Enabled="@_printPhotosReady" />
             @if (!Shared)
             {
+                @* Only the interactive staff report can approve the survey version currently on screen. *@
+                @if (!Print && _report.StatusId == MultiCropSurveyStatus.AwaitingQa && _report.ModificationDate != default)
+                {
+                    <SurveyReportQa @key="_report" SurveyType="MetaGrowSurveyType.MultiCrop" SurveyId="_report.SurveyId"
+                                    ReportModificationDate="_report.ModificationDate" Completed="OnWorkflowCompleted" />
+                }
+                else if (!Print && _report.StatusId == MultiCropSurveyStatus.ReadyToSend && _report.ModificationDate != default)
+                {
+                    <SurveyReportSentButton @key="_report" SurveyType="MetaGrowSurveyType.MultiCrop" SurveyId="_report.SurveyId"
+                                            ReportModificationDate="_report.ModificationDate" Completed="OnWorkflowCompleted" />
+                }
                 <DxButton Text="Block groups" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary" Click="ManageBlockGroups" />
                 <DxButton Text="PBD matrix" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary" Click="DownloadPbd" />
             }
         </div>
+
+        @if (!Shared && !Print)
+        {
+            <DxToastProvider Name="SurveyQaMessages" MaxToastCount="2" HorizontalAlignment="HorizontalAlignment.Right" StickToViewport="true" />
+        }
 
         <header class="report-header">
             <div class="report-title-block">
@@ -663,6 +683,15 @@
     private void ManageBlockGroups() => Navigation.NavigateTo($"/surveys/multicrop/{SurveyId}/block-groups");
     private void ManagePhotos() => Navigation.NavigateTo($"/surveys/multicrop/{SurveyId}/photos");
     private void DownloadPbd() => Navigation.NavigateTo($"/downloads/surveys/multicrop/{SurveyId}/pbd", forceLoad: true);
+
+    private void OnWorkflowCompleted(GenericSurvey survey)
+    {
+        // Keep the reader on the report and remove the QA action as soon as the API confirms completion.
+        if (_report is null || _report.SurveyId != survey.SurveyId) return;
+        _report.StatusId = survey.StatusId;
+        _report.ModificationDate = survey.ModificationDate;
+    }
+
     // Refresh the map labels in the recommendation table as well as the map section.
     private void OnActionMapsSaved(SurveyActionMapDto maps)
     {

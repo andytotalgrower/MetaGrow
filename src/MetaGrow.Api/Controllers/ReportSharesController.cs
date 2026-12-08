@@ -1,4 +1,5 @@
 using MetaGrow.Shared.Models;
+using MetaGrow.Shared.Services;
 using System.Security.Claims;
 using ApiModels.MetaGrow;
 using MetaGrow.Api.Data;
@@ -127,8 +128,15 @@ public sealed class ReportSharesController(
             soilDocument.SampleMatches = [];
             // Tissue matching reasons and confirmer identities are internal audit evidence too.
             soilDocument.Tissue.Matches = [];
+            soilDocument.BiologicalProducts = soilDocument.Options.IncludeSoil && soilSections.Includes(SoilReportSection.BalanceRecommendations)
+                ? soilDocument.BiologicalProducts.Where(item => item.Accepted).Select(item => item with { Evidence = null }).ToList() : [];
             // Public recipients receive reviewed advice, without internal model or generation evidence.
-            foreach (var action in soilDocument.Actions) action.AiSource = null;
+            soilDocument.ShowProductTableActionNote = SoilReportActionNotes.Applies(soilDocument, soilDocument.Actions);
+            foreach (var action in soilDocument.Actions)
+            {
+                action.Text = SoilReportActionNotes.DisplayText(action);
+                action.AiSource = null;
+            }
         }
 
         var now = DateTime.UtcNow;

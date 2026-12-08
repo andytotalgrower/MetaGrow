@@ -61,8 +61,30 @@ public sealed class SoilReportsController(SoilReportService _reports, Applicatio
     });
     [HttpPut("{surveyId:int:min(1)}")]
     public Task<IActionResult> Edit(int surveyId, SoilReportEdit edit) => Run(async () => await _reports.Edit(surveyId, edit, Actor));
+    // Inline edits use the same staff authorization as the full report editor.
+    [HttpPut("{surveyId:int:min(1)}/saved-action")]
+    public Task<IActionResult> ChangeAction(int surveyId, SoilReportActionChange change) =>
+        Run(async () => await _reports.ChangeAction(surveyId, change, Actor));
     [HttpPost("{surveyId:int:min(1)}/workflow")]
     public Task<IActionResult> Transition(int surveyId, SoilReportTransition request) => Run(async () => await _reports.Transition(surveyId, request, Actor, AccessToken));
+    [HttpPost("{surveyId:int:min(1)}/biological-suggestions")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("soil-report-ai")]
+    public Task<IActionResult> BiologicalSuggestions(int surveyId, BiologicalRequest request, [FromServices] SoilBiologicalSuggestions generator, CancellationToken token) =>
+        Run(async () => await _reports.SuggestBiological(surveyId, request, Actor, generator, token));
+    [HttpPut("{surveyId:int:min(1)}/biological-review")]
+    public Task<IActionResult> BiologicalReview(int surveyId, BiologicalReview request) =>
+        Run(async () => await _reports.ReviewBiological(surveyId, request, Actor));
+    // Editing an accepted entry uses the same staff authorization and revision guard as review.
+    [HttpPut("{surveyId:int:min(1)}/saved-biological-product")]
+    public Task<IActionResult> ChangeBiological(int surveyId, SavedBiologicalChange change) =>
+        Run(async () => await _reports.ChangeBiological(surveyId, change, Actor));
+    // Both entry points record the same revision-scoped instruction before updating the Chemistry lane.
+    [HttpPost("{surveyId:int:min(1)}/delivery")]
+    public Task<IActionResult> Delivery(int surveyId, SoilDeliveryChange change) =>
+        Run(async () => await _reports.SetReportDelivery(surveyId, change, Actor, AccessToken));
+    [HttpPost("{surveyId:int:min(1)}/chemistry-delivery")]
+    public Task<IActionResult> ChemistryDelivery(int surveyId, ApiModels.SampleSurveyTransitionRequest change) =>
+        Run(async () => await _reports.SetChemistryDelivery(surveyId, change, Actor, AccessToken));
     [HttpGet("{surveyId:int:min(1)}/history")]
     public async Task<IActionResult> History(int surveyId) => Ok(await _database.SoilReportAudits.AsNoTracking()
         .Where(item => item.SurveyId == surveyId).OrderByDescending(item => item.Id)

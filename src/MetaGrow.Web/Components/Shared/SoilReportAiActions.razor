@@ -1,18 +1,16 @@
 @using MetaGrow.Shared.Models
+@using MetaGrow.Shared.Services
 @using System.Text.Json
 @using MetaGrow.Web.Services
 @inject SoilReportApiClient _api
 @inject IToastNotificationService _toasts
-@inject NavigationManager _navigation
 
-@* This component owns only proposals. The parent still owns Save/preview and peer QA. *@
+@* This component owns only proposals. The parent saves accepted actions and manages peer QA. *@
 <div class="ai-actions" aria-label="AI key action suggestions" aria-busy="@_working">
     @* Centre progress over the visible review popup, even when its long body has been scrolled. *@
     <AppLoadingPanel Visible="_working" PositionTarget=".soil-ai-review-popup" Text="@_progress" />
     @if (!ToolbarInHeader) { @Toolbar }
     <p class="ai-guidance">Suggestions summarise the selected report readings, targets, recommendations and notes. Review the supporting facts before accepting advice. Existing report actions are kept, and suggestions with a matching heading or product topic are skipped.</p>
-    @if (NewAcceptedActions.Any())
-    { <DxButton Text="Discard newly accepted AI actions" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!Busy && !_working)" Click="DiscardNewAccepted" /> }
     @if (Draft.Actions.Any(action => action.AiSource is not null && action.AiSource.InputHash != InputHash))
     { <p class="ai-warning" role="status">Some AI-assisted actions were based on earlier report inputs. Review their wording against the current calculation.</p> }
     @if (_error.Length > 0) { <p class="ai-warning" role="alert">@_error</p> }
@@ -22,8 +20,6 @@
         @if (_review.Batch.HistoricalContextNote.Length > 0)
         { <p class="ai-guidance" role="status">@_review.Batch.HistoricalContextNote</p> }
         @if (!_review.IsCurrent) { <p class="ai-warning" role="status">Report contents, rates or included blocks changed. Generate suggestions again before accepting these proposals.</p> }
-        @if (_review.Batch.Actions.Any(_review.IsAccepted))
-        { <DxButton Text="Discard accepted actions from this batch" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!Busy && !_working)" Click="DiscardAccepted" /> }
         @if (_review.Batch.Actions.Count == 0) { <p role="status">No additional key actions were supported by the supplied report facts.</p> }
         @foreach (var proposal in _review.Batch.Actions)
         {
@@ -37,12 +33,12 @@
                               title="@(_review.IsAccepted(proposal) ? "Accepted" : similar is not null ? "Already covered" : "Accept action")"
                               Enabled="@(!Busy && !_working && _review.IsCurrent && !_review.IsAccepted(proposal) && similar is null)" Click="@(() => Accept(proposal))" />
                 </div>
-                <p class="ai-advice">@proposal.Text</p>
+                <p class="ai-advice">@SoilReportActionNotes.DisplayText(proposal)</p>
                 <details><summary>Supporting report facts</summary><ul>@foreach (var fact in proposal.AiSource!.Evidence) { <li>@fact</li> }</ul></details>
                 @if (similar is not null) { <p class="ai-warning" role="status">Similar action already on report: @similar.Title. Existing wording kept. See below...</p> }
             </section>
         }
-        <small>Generated using @_review.Batch.Model. Accepted actions can be edited above and are saved only with Save and preview.</small>
+        <small>Generated using @_review.Batch.Model. Accepting saves a draft revision, including any other edits in this popup.</small>
     }
 </div>
 
@@ -50,17 +46,20 @@
     [Parameter, EditorRequired] public int SurveyId { get; set; }
     [Parameter, EditorRequired] public SoilReportEdit Draft { get; set; } = default!;
     [Parameter] public string InputHash { get; set; } = "";
-    [Parameter] public List<SoilReportAction> SavedActions { get; set; } = [];
+    [Parameter] public SoilReportAiActionBatch? InitialSuggestions { get; set; }
+    [Parameter] public EventCallback<SoilReportEdit> SaveAccepted { get; set; }
     [Parameter] public bool Busy { get; set; }
-    [Parameter] public bool GenerateOnOpen { get; set; }
     [Parameter] public EventCallback Changed { get; set; }
     [Parameter] public EventCallback AddActionGroup { get; set; }
     [Parameter] public bool ToolbarInHeader { get; set; }
     private SoilReportAiReviewSession? _review;
     private bool _working;
     private string _error = "", _progress = "";
-    private IEnumerable<SoilReportAction> NewAcceptedActions => Draft.Actions.Where(action => action.AiSource is not null
-        && !SavedActions.Any(saved => saved.AiSource?.SuggestionId == action.AiSource.SuggestionId));
+    // Each saved revision reopens the keyed editor with its remaining signed proposals.
+    protected override void OnInitialized()
+    {
+        if (InitialSuggestions is not null) _review = new(InitialSuggestions, Draft);
+    }
 
     // The parent places this same live toolbar in the popup's fixed header; standalone callers keep it inline.
     public RenderFragment Toolbar => @<div class="ai-tools">
@@ -71,36 +70,18 @@
         {
             <DxButton Text="Add action group" IconCssClass="oi oi-plus" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!Busy && !_working && Draft.Actions.Count < 50)" Click="AddActionGroup" />
         }
-        @if (new Uri(_navigation.Uri).Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
-        {
-            <DxButton IconCssClass="icon icon-ai" aria-label="Test OpenAI connection" title="Test OpenAI connection" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!Busy && !_working)" Click="CheckConnection" />
-        }
     </div>;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // Refresh the popup header when its toolbar becomes available. Suggestions are requested by its button.
         if (firstRender && ToolbarInHeader) await Changed.InvokeAsync();
-        if (!firstRender || !GenerateOnOpen || Busy) return;
-        // Only the explicit report shortcut opts in; interactive render prevents paid calls during prerender.
-        var generation = Generate();
-        StateHasChanged();
-        await generation;
-        StateHasChanged();
     }
-
-    private Task CheckConnection() => Run("Testing OpenAI connection…", async () =>
-    {
-        var result = await _api.CheckAiConnection();
-        Notify($"OpenAI connected using {result.Model}", ToastRenderStyle.Success);
-    });
 
     private Task Generate() => Run("Preparing suggestions…", async () =>
     {
         // Capture a detached draft so concurrent typing cannot change what this request actually sends.
         var draft = Draft;
-        // A stale accepted proposal must not outlive the review UI that can remove its signed receipt.
-        if (_review is not null && !_review.IsCurrent && _review.Batch.Actions.Any(_review.IsAccepted))
-            throw new InvalidOperationException("Discard accepted actions from this batch before generating suggestions for the changed inputs.");
         var request = JsonSerializer.Deserialize<SoilReportEdit>(JsonSerializer.Serialize(draft))!;
         var stamp = SoilReportAiReviewSession.ContextStamp(request);
         var batch = await _api.SuggestActions(SurveyId, request);
@@ -110,35 +91,23 @@
         Notify($"{batch.Actions.Count} key action suggestions ready for review", ToastRenderStyle.Success);
     });
 
-    private async Task Accept(SoilReportAction proposal)
-    {
-        try { _review!.Accept(proposal); _error = ""; await Changed.InvokeAsync(); }
-        catch (InvalidOperationException error) { _error = error.Message; Notify(_error, ToastRenderStyle.Warning); }
-    }
+    private Task Accept(SoilReportAction proposal) => SaveSelection(proposal);
+    private Task AcceptAll() => SaveSelection(null);
 
-    private async Task AcceptAll()
+    private Task SaveSelection(SoilReportAction? proposal) => Run("Saving key actions…", async () =>
     {
-        try
-        {
-            var count = _review!.AcceptAll(); _error = "";
-            Notify($"{count} new key action{(count == 1 ? "" : "s")} accepted. Existing actions were kept. Use Save and preview to save your review.", ToastRenderStyle.Success);
-            await Changed.InvokeAsync();
-        }
-        catch (InvalidOperationException error) { _error = error.Message; Notify(_error, ToastRenderStyle.Warning); }
-    }
-
-    private async Task DiscardAccepted()
-    {
-        _review!.DiscardAccepted(); _error = ""; await Changed.InvokeAsync();
-    }
-
-    private async Task DiscardNewAccepted()
-    {
-        // Allow recovery after several generated batches without removing saved advice or manual action groups.
-        var discard = NewAcceptedActions.ToHashSet();
-        Draft.Actions.RemoveAll(discard.Contains); Draft.AiSuggestionReceipts.Clear();
-        _error = ""; await Changed.InvokeAsync();
-    }
+        if (_review is null || !_review.IsCurrent || !SaveAccepted.HasDelegate) return;
+        // Stage on a copy so a failed save leaves every proposal available for retry.
+        var edit = JsonSerializer.Deserialize<SoilReportEdit>(JsonSerializer.Serialize(Draft))!;
+        var staged = new SoilReportAiReviewSession(_review.Batch, edit);
+        var count = edit.Actions.Count;
+        if (proposal is null) staged.AcceptAll();
+        else staged.Accept(proposal);
+        if (count == edit.Actions.Count) return;
+        edit.RemainingAiSuggestionIds = staged.Batch.Actions.Where(a => !staged.IsAccepted(a) && staged.FindSimilarAction(a) is null)
+            .Select(a => a.AiSource!.SuggestionId).ToList();
+        await SaveAccepted.InvokeAsync(edit);
+    });
 
     private async Task Run(string progress, Func<Task> operation)
     {

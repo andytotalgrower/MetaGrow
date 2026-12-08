@@ -80,7 +80,7 @@
         }
     }
     private static SoilReportSectionPreference Copy(SoilReportSectionPreference preference) =>
-        new() { HiddenSections = [.. preference.HiddenSections], SectionOrder = [.. preference.SectionOrder] };
+        new() { HiddenSections = [.. preference.HiddenSections], SectionOrder = [.. preference.SectionOrder], ShowPlannedEffect = preference.ShowPlannedEffect };
     private async Task Save()
     {
         _busy = true;

@@ -125,6 +125,8 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
         {
             var old = Deserialize<SoilReportDocument>(previous.DocumentJson);
             document.Actions = old.Actions; document.Options = old.Options;
+            if (old.BiologicalProducts.Any(item => item.Accepted))
+                document.Warnings.Add("Inputs changed. Review biological products again for the current blocks. Previous advice remains in revision history.");
             // Copied AI advice must be explicitly reviewed after its supporting calculation changes.
             if (old.Actions.Any(action => action.AiSource is not null && action.AiSource.InputHash != document.InputHash))
                 document.Warnings.Add("Previously AI-assisted key actions were based on earlier inputs. Review all carried-forward advice against this calculation.");
@@ -145,7 +147,6 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
     {
         var state = await State(surveyId);
         CheckExpected(state, edit.ExpectedRevisionId, edit.ExpectedVersion);
-        var previousStatus = state.Status;
         var current = (await Current(state))!;
         var document = Deserialize<SoilReportDocument>(current.DocumentJson);
         // Saving an AI draft for an empty submitted report withdraws it from QA into a NEW revision.
@@ -158,13 +159,82 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
         var previousOptions = document.Options;
         var previousReviewContent = ReviewContent(document);
         ApplyEdit(document, source, edit);
-        ValidateAiReview(document, edit, current.DocumentJson, actor.Id);
+        var remaining = ValidateAiReview(document, edit, current.DocumentJson, actor.Id);
         var reason = EditReason(edit.Reason, previousOptions, previousReviewContent, document);
+        var workspace = await SaveReviewedRevision(state, current, source, document, actor, reason,
+            withdrawEmptyQa ? "Returned from peer QA to review automatically drafted key actions." : null);
+        // Subsequent accepts use the new revision's concurrency guard without another model request.
+        if (remaining is not null)
+        {
+            remaining.RevisionId = workspace.Document!.Id;
+            remaining.Version = workspace.Settings.Version;
+            remaining.Receipt = _aiReceipts!.Issue(remaining, surveyId, actor.Id);
+            workspace.RemainingKeyActionSuggestions = remaining;
+        }
+        return workspace;
+    }
+
+    public async Task<SoilReportWorkspace> ChangeAction(int surveyId, SoilReportActionChange change, SoilReportActor actor)
+    {
+        var state = await State(surveyId);
+        CheckExpected(state, change.ExpectedRevisionId, change.ExpectedVersion);
+        if (!SoilReportActionChange.CanChange(state.Status))
+            throw new ArgumentException("Saved key actions can only be changed before approval.");
+        var current = (await Current(state))!;
+        var document = Deserialize<SoilReportDocument>(current.DocumentJson);
+        if (change.ActionIndex < 0 || change.ActionIndex >= document.Actions.Count)
+            throw new ArgumentException("The selected key action does not exist in this revision.");
+        var action = document.Actions[change.ActionIndex];
+        var originalHeading = action.Title;
+        var openingSummary = SoilReportActionChange.IsOpeningSummary(document, change.ActionIndex);
+        string reason;
+        // Change the stored snapshot in place so the other actions, AI evidence and reviewed rates carry forward exactly.
+        if (change.MoveOffset is int offset)
+        {
+            if (change.Delete || change.Title is not null || change.Text is not null)
+                throw new ArgumentException("Send a move separately from wording changes or deletion.");
+            if (!SoilReportActionChange.CanMove(document.Actions, change.ActionIndex, offset))
+                throw new ArgumentException("Move one position within the list and keep Summary at the top.");
+            var target = change.ActionIndex + offset;
+            document.Actions[change.ActionIndex] = document.Actions[target];
+            document.Actions[target] = action;
+            reason = $"Moved saved key action {originalHeading} from position {change.ActionIndex + 1} to {target + 1}.";
+        }
+        else if (change.Delete)
+        {
+            if (openingSummary && document.Actions.Count > 1)
+                throw new ArgumentException("Keep the opening Summary while detailed actions remain.");
+            document.Actions.RemoveAt(change.ActionIndex);
+            reason = $"Removed saved key action: {originalHeading}.";
+        }
+        else
+        {
+            var title = change.Title?.Trim();
+            var text = change.Text?.Trim();
+            if (string.IsNullOrEmpty(title) || title.Length > 120 || string.IsNullOrEmpty(text) || text.Length > 5000)
+                throw new ArgumentException("Enter a heading of up to 120 characters and advice of up to 5000 characters.");
+            if (openingSummary && !title.Equals("Summary", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Keep the opening Summary heading.");
+            if (title == action.Title && text == action.Text)
+                throw new ArgumentException("Change the heading or advice before saving.");
+            action.Title = title;
+            action.Text = text;
+            reason = $"Edited saved key action: {originalHeading}.";
+        }
+        return await SaveReviewedRevision(state, current, Deserialize<SoilReportSource>(current.SourceJson), document, actor, reason,
+            state.Status == "Awaiting QA" ? "Returned from peer QA after a saved key action changed." : null);
+    }
+
+    // The revision, workflow reset and contributor audit are committed together for both editing paths.
+    private async Task<SoilReportWorkspace> SaveReviewedRevision(SoilReportState state, SoilReportRevision current,
+        SoilReportSource source, SoilReportDocument document, SoilReportActor actor, string reason, string? returnReason)
+    {
+        var previousStatus = state.Status;
         var revision = AddRevision(state, source, document, actor);
-        if (withdrawEmptyQa)
+        if (returnReason is not null)
         {
             state.Status = "Editing";
-            AddAudit(state, actor, "return", "Returned from peer QA to review automatically drafted key actions. The new revision must be submitted for peer QA again.", previousStatus);
+            AddAudit(state, actor, "return", returnReason + " The new revision must be submitted for peer QA again.", previousStatus);
         }
         // Saving the agronomist's review produces a preview; only a separate action sends it to peer QA.
         state.Status = "Ready for QA";
@@ -181,6 +251,7 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
         var current = (await Current(state))!;
         var document = Deserialize<SoilReportDocument>(current.DocumentJson);
         var previousStatus = state.Status;
+        var deliveryNotice = "";
         RequireReason(request.Note);
         switch (request.Action)
         {
@@ -190,7 +261,7 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
             case "approve" when state.Status == "Awaiting QA":
                 if (request.Action == "submit" && !request.PreviewConfirmed)
                     throw new ArgumentException("Check the saved report preview before submitting it for peer QA.");
-                var (_, fresh) = await Calculate(state, token);
+                var (freshSource, fresh) = await Calculate(state, token);
                 // Missing tissue prevents QA only when tissue is part of this saved report's output.
                 if (document.Options.IncludeTissue && fresh.Tissue.MissingSamples.Count > 0)
                     throw new ArgumentException("Tissue results are still missing for: " + string.Join(", ", fresh.Tissue.MissingSamples) + ". Import these results before peer QA.");
@@ -203,6 +274,8 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
                     if (!double.IsFinite(request.QaHours) || request.QaHours <= 0 || request.QaHours > 24)
                         throw new ArgumentException("Enter QA time greater than zero and no more than 24 hours.");
                     state.Status = "Approved";
+                    if (freshSource.Survey.Nutrition?.ReportStatusId != ApiModels.MultiCropSurveyStatus.ReadyToSend)
+                        deliveryNotice = "Report approved. Check the linked Chemistry workflow before sending this revision.";
                 }
                 else
                 {
@@ -219,7 +292,9 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
         }
         AddAudit(state, actor, request.Action, request.Note, previousStatus, request.Action == "approve" ? request.QaHours : 0);
         await _database.SaveChangesAsync();
-        return await Workspace(state, current, actor);
+        var workspace = await Workspace(state, current, actor);
+        workspace.DeliveryNotice = deliveryNotice;
+        return workspace;
     }
 
     private async Task<(SoilReportSource Source, SoilReportDocument Document)> Calculate(SoilReportState state, string token, SoilReportSource? source = null)
@@ -272,8 +347,11 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
     {
         var document = Deserialize<SoilReportDocument>(revision.DocumentJson); document.Status = state.Status;
         var source = Deserialize<SoilReportSource>(revision.SourceJson);
-        var message = await ApprovalMessage(source, document, actor);
+        // Opening an approved snapshot or recording delivery does not require the live staff directory.
+        var message = state.Status == "Approved" ? "This revision has already been approved." : await ApprovalMessage(source, document, actor);
+        var delivery = await _database.SoilReportDeliveries.AsNoTracking().SingleOrDefaultAsync(d => d.RevisionId == revision.Id);
         return new() { Settings = ToSettings(state), Document = document, Products = source.Products,
+            SentToClient = delivery?.Sent == true, SurveyDeliveryPending = delivery?.SyncPending == true,
             // The SQL header stores CropId only; resolve it against the saved crop catalogue,
             // not the crops selected on individual survey blocks or returned by the lab.
             TemplateCropName = source.Survey.Crops.FirstOrDefault(crop => crop.CropTypeId == source.Template.Settings.CropId)?.CropTypeName
@@ -298,7 +376,7 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
             return "Another agronomist must QA this revision because you confirmed its sample matches.";
         // Peer QA also excludes a different agronomist who prepared or submitted this exact revision, including administrators.
         var contributors = await _database.SoilReportAudits.AsNoTracking()
-            .Where(item => item.RevisionId == document.Id && (item.Action == "edit" || item.Action == "submit"))
+            .Where(item => item.RevisionId == document.Id && (item.Action == "edit" || item.Action == "submit" || item.Action == "carry-review"))
             .Select(item => new { item.ActorId, item.Actor }).ToListAsync();
         if (contributors.Any(item => item.ActorId == actor.Id || addresses.Contains(item.Actor, StringComparer.OrdinalIgnoreCase)))
             return "Another agronomist must QA this revision because you prepared or submitted it.";
@@ -379,6 +457,9 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
         if (edit.Overrides.GroupBy(item => (item.LabSoilId, Product: item.Product.Trim().ToUpperInvariant())).Any(group => group.Count() > 1))
             throw new ArgumentException("Each block can contain a product only once.");
         document.Actions = edit.Actions; document.Options = edit.Options;
+        // Explicitly excluded blocks must never reappear in saved product advice when later re-included.
+        document.BiologicalProducts = document.BiologicalProducts.Select(item => item with
+            { LabSoilIds = item.LabSoilIds.Except(edit.ExcludedLabSoilIds).ToList() }).Where(item => item.LabSoilIds.Count > 0).ToList();
         foreach (var block in document.Blocks)
         {
             block.Excluded = edit.ExcludedLabSoilIds.Contains(block.LabSoilId);

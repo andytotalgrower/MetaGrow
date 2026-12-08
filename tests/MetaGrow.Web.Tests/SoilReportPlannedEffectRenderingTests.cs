@@ -74,7 +74,7 @@ public sealed class SoilReportPlannedEffectRenderingTests
         {
             Assert.Contains(">50%</strong>", matrix.Value);
             Assert.DoesNotContain("200%", matrix.Value);
-            Assert.DoesNotContain("Lime (AI)", matrix.Value);
+            Assert.DoesNotContain("Lime proposed AI rates", matrix.Value);
         });
         Assert.True(html.IndexOf("balancing-table", StringComparison.Ordinal) < html.IndexOf("class=\"planned-effects\"", StringComparison.Ordinal));
         Assert.Equal(500, document.Blocks[0].Recommendations[0].Rate);

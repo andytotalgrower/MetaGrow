@@ -29,25 +29,28 @@ public sealed class SoilReportRateGroupingTests
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         var batch = Batch(); var document = Document(); var before = JsonSerializer.Serialize(document);
         var html = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<SoilReportView>(
-            ParameterView.FromDictionary(new Dictionary<string, object?> { ["Document"] = document, ["RateGroupingBatch"] = batch }))).ToHtmlString());
-        Assert.Contains("2 highlighted rate changes", html); Assert.Contains("Apply All", html); Assert.DoesNotContain(">Cancel<", html);
+            ParameterView.FromDictionary(new Dictionary<string, object?> { ["Document"] = document, ["RateGroupingBatch"] = batch,
+                ["CancelRateGrouping"] = EventCallback.Factory.Create(this, () => { }) }))).ToHtmlString());
+        Assert.Contains("2 highlighted rate changes", html); Assert.Contains("Apply All", html);
+        Assert.Single(Regex.Matches(html, "aria-label=\"Cancel rate grouping\""));
         Assert.Contains("rate-up", html); Assert.Contains("rate-down", html); Assert.Contains("Below calculated rate", html);
         var online = html[..html.IndexOf("class=\"printed-report\"", StringComparison.Ordinal)];
         var tables = Regex.Matches(online, "<table class=\"block-amounts balancing-table\".*?</table>", RegexOptions.Singleline);
         var table = Assert.Single(tables).Value;
-        Assert.Contains("Lime (AI)", table); Assert.Contains("Apply AI rates for Lime", table);
+        Assert.DoesNotContain("Lime (AI)", table); Assert.Contains("Apply AI rates for Lime", table);
         Assert.Contains("Apply AI rates for Block 1", table); Assert.DoesNotContain("Apply AI rates for Block 2", table);
         Assert.Contains("+1,000", WebUtility.HtmlDecode(table)); Assert.Contains("-1,000", table);
         var rows = Regex.Matches(table, "<tr[^>]*>.*?</tr>", RegexOptions.Singleline).Select(match => match.Value).ToList();
         var limeIndex = rows.FindIndex(row => row.Contains(">Lime</th>"));
         Assert.True(limeIndex >= 0); Assert.Contains("1,000", rows[limeIndex]);
-        Assert.Contains("Lime (AI)", rows[limeIndex + 1]); Assert.Contains("2,000", rows[limeIndex + 1]);
+        Assert.Contains("Lime proposed AI rates", rows[limeIndex + 1]); Assert.Contains("class=\"icon icon-ai\"", rows[limeIndex + 1]);
+        Assert.Contains(">Lime</span>", rows[limeIndex + 1]); Assert.Contains("2,000", rows[limeIndex + 1]);
         Assert.Contains("rate-difference", rows[limeIndex + 1]);
         Assert.DoesNotContain("%", table);
         Assert.Contains("below-calculated oi oi-warning", table);
         Assert.Contains("title=\"Below calculated rate:", table);
         Assert.DoesNotContain(">Below calculated rate<", table);
-        Assert.Contains("Boron", table); Assert.DoesNotContain("Boron (AI)", table);
+        Assert.Contains("Boron", table); Assert.DoesNotContain("Boron proposed AI rates", table);
         Assert.Contains("existing key actions are kept", html);
         Assert.Equal(before, JsonSerializer.Serialize(document));
     }
@@ -64,9 +67,9 @@ public sealed class SoilReportRateGroupingTests
                 ["CanGroupRecommendations"] = true, ["RateGroupingBatch"] = Batch() }))).ToHtmlString());
         Assert.Contains("Group Rates", html); Assert.Contains(">Edit<", html);
         Assert.Contains("icon-ai", html);
-        Assert.Contains("Lime (AI)", html);
+        Assert.Contains("Lime proposed AI rates", html);
         var printed = html[html.IndexOf("class=\"printed-report\"", StringComparison.Ordinal)..];
-        Assert.DoesNotContain("Group Rates", printed); Assert.DoesNotContain("Lime (AI)", printed); Assert.DoesNotContain("Apply AI rates", printed);
+        Assert.DoesNotContain("Group Rates", printed); Assert.DoesNotContain("Lime proposed AI rates", printed); Assert.DoesNotContain("Apply AI rates", printed);
         Assert.Equal(1000, document.Blocks[0].Recommendations[0].Rate);
     }
 

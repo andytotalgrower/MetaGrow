@@ -273,6 +273,73 @@ namespace MetaGrow.Api.Data.Migrations
                     b.ToTable("RefreshTokens");
                 });
 
+            modelBuilder.Entity("MetaGrow.Api.Data.ReportReminderRecipient", b =>
+                {
+                    b.Property<string>("Mode")
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)");
+
+                    b.Property<DateTime>("SlotUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<DateTime>("NextAttemptUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("SentUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Mode", "SlotUtc", "UserId");
+
+                    SqlServerKeyBuilderExtensions.IsClustered(b.HasKey("Mode", "SlotUtc", "UserId"), false);
+
+                    b.ToTable("ReportReminderRecipients");
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Data.ReportReminderRun", b =>
+                {
+                    b.Property<string>("Mode")
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)");
+
+                    b.Property<DateTime>("SlotUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Html")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Mode", "SlotUtc");
+
+                    b.ToTable("ReportReminderRuns");
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Data.ReportReminderSchedule", b =>
+                {
+                    b.Property<string>("Mode")
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)");
+
+                    b.Property<DateTime>("LaunchUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Mode");
+
+                    b.ToTable("ReportReminderSchedules");
+                });
+
             modelBuilder.Entity("MetaGrow.Api.Data.ReportShare", b =>
                 {
                     b.Property<Guid>("Id")
@@ -546,6 +613,35 @@ namespace MetaGrow.Api.Data.Migrations
                     b.HasIndex("DefinitionKey", "ChangedUtc");
 
                     b.ToTable("SoilReportDefinitionAudits", (string)null);
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Data.SoilReportDelivery", b =>
+                {
+                    b.Property<Guid>("RevisionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ActorId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("ChangedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("RetryUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("Sent")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("SyncPending")
+                        .HasColumnType("bit");
+
+                    b.HasKey("RevisionId");
+
+                    b.HasIndex("SyncPending", "RetryUtc");
+
+                    b.ToTable("SoilReportDeliveries");
                 });
 
             modelBuilder.Entity("MetaGrow.Api.Data.SoilReportRevision", b =>
@@ -917,12 +1013,30 @@ namespace MetaGrow.Api.Data.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("MetaGrow.Api.Data.ReportReminderRecipient", b =>
+                {
+                    b.HasOne("MetaGrow.Api.Data.ReportReminderRun", null)
+                        .WithMany()
+                        .HasForeignKey("Mode", "SlotUtc")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("MetaGrow.Api.Data.SoilReportAudit", b =>
                 {
                     b.HasOne("MetaGrow.Api.Data.SoilReportState", null)
                         .WithMany()
                         .HasForeignKey("SurveyId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Data.SoilReportDelivery", b =>
+                {
+                    b.HasOne("MetaGrow.Api.Data.SoilReportRevision", null)
+                        .WithOne()
+                        .HasForeignKey("MetaGrow.Api.Data.SoilReportDelivery", "RevisionId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

@@ -1,0 +1,63 @@
+@using MetaGrow.Shared.Models
+
+<DxButton IconCssClass="oi oi-pencil" CssClass="btn-icon-only" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline"
+          aria-label="@($"Edit biological product: {Product.Product}")" title="Edit wording or blocks" Enabled="@(!Busy)" Click="BeginEdit" />
+<DxButton IconCssClass="oi oi-trash" CssClass="btn-icon-only" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline"
+          aria-label="@($"Delete biological product: {Product.Product}")" title="Delete biological product" Enabled="@(!Busy)" Click="Delete" />
+<DxPopup @bind-Visible="_editing" HeaderText="@($"Edit {Product.Product}")" Width="min(520px, 95vw)" ShowFooter="true" CloseOnOutsideClick="false">
+    <BodyContentTemplate>
+        <label for="@($"product-{Product.Id}")">Grower instructions</label>
+        <DxMemo InputId="@($"product-{Product.Id}")" @bind-Text="_text" Rows="3" MaxLength="2000" BindValueMode="BindValueMode.OnInput" Enabled="@(!Busy)" />
+        <div class="mt-3">
+            <BiologicalBlockPicker Label="Apply to blocks" Blocks="Document.ReportedBlocks" Selected="_blocks"
+                SelectionChanged="@(change => SelectBlock(change.Id, change.Selected))" Enabled="@(!Busy)" />
+        </div>
+    </BodyContentTemplate>
+    <FooterContentTemplate>
+        <DxButton Text="Cancel" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!Busy)" Click="@(() => _editing = false)" />
+        <DxButton Text="Save" RenderStyle="ButtonRenderStyle.Info" Enabled="@(!Busy && CanSave)" Click="Save" />
+    </FooterContentTemplate>
+</DxPopup>
+<ConfirmDialog @ref="_confirm" />
+
+@code {
+    [Parameter, EditorRequired] public SoilReportDocument Document { get; set; } = default!;
+    [Parameter, EditorRequired] public BiologicalSuggestion Product { get; set; } = default!;
+    [Parameter] public long Version { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<SavedBiologicalChange> Changed { get; set; }
+    private ConfirmDialog? _confirm;
+    private bool _editing;
+    private string _text = "";
+    private HashSet<int> _blocks = [];
+    private bool CanSave => _blocks.Count > 0 && !string.IsNullOrWhiteSpace(_text)
+        && (_text.Trim() != Product.Text || !_blocks.SetEquals(Product.LabSoilIds));
+
+    // The popup keeps a private draft until the report page receives a successful new revision.
+    private void BeginEdit()
+    {
+        _text = Product.Text;
+        _blocks = Product.LabSoilIds.ToHashSet();
+        _editing = true;
+    }
+
+    private void SelectBlock(int id, bool selected)
+    {
+        if (selected) _blocks.Add(id);
+        else _blocks.Remove(id);
+    }
+
+    private Task Save() => !Busy && CanSave
+        ? Changed.InvokeAsync(new(Document.Id, Version, Product.Id, false, _text, _blocks.ToList()))
+        : Task.CompletedTask;
+
+    private async Task Delete()
+    {
+        if (Busy || _confirm is null) return;
+        // Bind the confirmation to the displayed revision even if another reviewer saves while it is open.
+        var change = new SavedBiologicalChange(Document.Id, Version, Product.Id, true);
+        var label = string.IsNullOrWhiteSpace(Product.Timing) ? Product.Product : $"{Product.Product} · {Product.Timing}";
+        if (await _confirm.ShowAsync($"Remove “{label}” from the report and save a new revision?", "Delete biological product", "Delete", true) && !Busy)
+            await Changed.InvokeAsync(change);
+    }
+}

@@ -37,6 +37,8 @@ The solution also references the sibling `ApiModels`, `Metagen.Shared` and `Meta
 
 See [AUTHENTICATION.md](AUTHENTICATION.md) for the authentication architecture and role matrix.
 
+Administration also includes a searchable crop guide library with nightly SharePoint sync and administrator outage notifications. See the [product reference library setup and recovery guide](docs/product-reference-library.md).
+
 ### Surveys and laboratory results
 
 - Responsive multi-crop and banana survey finders with saved filters and mobile card views
@@ -107,6 +109,16 @@ Environment variables use `__` for `:`. The API and Web load the shared defaults
 | `RateLimiting__AuthPermitPerMinute` | API | Per-client authentication request limit, default 10 |
 
 Use the same database settings in API and Web: the Web cache and API Identity data share this application database. A machine-level `ConnectionStrings__DefaultConnection` alone will not redirect a host whose encrypted `MySettings` are already populated. Restart Visual Studio or the hosting process after changing environment variables.
+
+### Staff report reminders
+
+MetaGrow.Api runs the digest daily at approximately 6:30 am and 3:30 pm Brisbane time. It uses the configured Graph mailbox and links to the signed-in reports under `WebBaseUrl`. Keep the API running across both slots. On IIS, enable application preload and configure the application pool to stay running through idle periods.
+
+After deploying the Web and API and applying the `ReportDeliveryReminders` MetaGrow migration, enable a preview with `ReportReminders__Enabled=true` and `ReportReminders__PreviewRecipient` set to the test mailbox. Only that mailbox receives the preview. Clear the preview address to begin live delivery to confirmed primary addresses of Admins, Agriculture Managers and Agronomists. Email is disabled by default.
+
+The first enabled live poll establishes the soil cutoff at exactly seven days before launch. Preview has a separate cutoff. Each digest includes soil revisions that entered their current QA or delivery stage on or after that cutoff, and all outstanding banana and multi-crop surveys in those stages. The subject and body show only stages with outstanding work. When both queues are empty, the scheduled email says “There is nothing awaiting action.” Failed recipients retry within the current slot. After downtime the API sends the latest eligible slot.
+
+**Mark sent to client** records delivery performed by staff. On a soil report it records the approved revision and updates Chemistry on the linked Sample survey. Changes from the survey finder or editor also update the approved revision. The report shows a pending status if Chemistry is unavailable or still requires lab work or QA. The API retries pending updates even with reminder email disabled.
 
 ## Accounts and passkeys
 

@@ -1,15 +1,12 @@
 @page "/surveys/multicrop/{SurveyId:int}/edit"
 @using ApiModels
 @using ApiModels.MetaGrow
+@using MetaGrow.Web.Models
 @using MetaGrow.Web.Services
 @using Metagen.Shared.Services
-@using Microsoft.AspNetCore.Components.Authorization
-@using System.Security.Claims
 @attribute [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist)]
 @inject ITgsApiService TgsApi
-@inject AccountApiClient AccountApi
-@inject ApiTokenService ApiTokens
-@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject SurveyWorkflowClient _workflow
 @inject NavigationManager Navigation
 
 <PageTitle>Edit multi-crop survey @SurveyId | MetaGrow</PageTitle>
@@ -27,15 +24,24 @@
     else
     {
         <div class="editor-toolbar" role="toolbar" aria-label="Survey actions">
+            @* Use the action names for both hover tooltips and screen readers on this icon-only toolbar. *@
             <div class="toolbar-left">
-                <DxButton Text="Back to surveys" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToSurveys" />
-                <DxButton Text="View report" RenderStyle="ButtonRenderStyle.Secondary" Click="ViewReport" />
-                <DxButton Text="Block groups" RenderStyle="ButtonRenderStyle.Secondary" Click="EditBlockGroups" />
-                <DxButton Text="Survey images" RenderStyle="ButtonRenderStyle.Secondary" Click="EditImages" />
-                <DxButton Text="Request deletion" RenderStyle="ButtonRenderStyle.Danger"
-                          Click="@(() => _deletionPopup!.ShowAsync(MetaGrowSurveyType.MultiCrop, SurveyId))" />
+                <DxButton IconCssClass="oi oi-arrow-left" title="Back to surveys" aria-label="Back to surveys"
+                          RenderStyle="ButtonRenderStyle.Secondary" Click="BackToSurveys" />
+                <DxButton IconCssClass="oi oi-external-link" title="View report" aria-label="View report"
+                          RenderStyle="ButtonRenderStyle.Secondary" Click="ViewReport" />
+                <DxButton IconCssClass="oi oi-layers" title="Block groups" aria-label="Block groups"
+                          RenderStyle="ButtonRenderStyle.Secondary" Click="EditBlockGroups" />
+                @if (_editor.Survey.StatusId != MultiCropSurveyStatus.Complete)
+                {
+                    <DxButton IconCssClass="oi oi-image" title="Survey images" aria-label="Survey images"
+                              RenderStyle="ButtonRenderStyle.Secondary" Click="EditImages" />
+                }
+                <DxButton IconCssClass="oi oi-trash" title="Request deletion" aria-label="Request deletion"
+                          RenderStyle="ButtonRenderStyle.Danger" Click="@(() => _deletionPopup!.ShowAsync(MetaGrowSurveyType.MultiCrop, SurveyId))" />
             </div>
-            <DxButton Text="Save changes" RenderStyle="ButtonRenderStyle.Primary" Enabled="@(!_busy)" Click="SaveAsync" />
+            <DxButton IconCssClass="icon icon-save" title="Save changes" aria-label="Save changes"
+                      RenderStyle="ButtonRenderStyle.Primary" Enabled="@(!_busy)" Click="SaveAsync" />
         </div>
 
         <header class="editor-hero">
@@ -76,26 +82,7 @@
                 <div class="qa-panel">
                     <div class="qa-copy">
                         <strong>Independent QA required</strong>
-                        @if (_actingAgronomist is null && _isAdmin && _isSurveyCreator)
-                        {
-                            <span>As the administrator who created this survey, you will be recorded as the QA agronomist: @_editor.Survey.AgronomistName.</span>
-                        }
-                        else if (_actingAgronomist is null)
-                        {
-                            <span>None of your confirmed account email addresses matches an active agronomist record. Add the relevant address under Account before completing QA.</span>
-                        }
-                        else if (_actingAgronomist.StaffId == _editor.Survey.AgronomistId && _isAdmin && _isSurveyCreator)
-                        {
-                            <span>As the administrator who created this survey, you can complete its QA.</span>
-                        }
-                        else if (_actingAgronomist.StaffId == _editor.Survey.AgronomistId)
-                        {
-                            <span>@_actingAgronomist.StaffName is the survey agronomist, so another agronomist must complete QA.</span>
-                        }
-                        else
-                        {
-                            <span>You will be recorded as the QA agronomist: @_actingAgronomist.StaffName.</span>
-                        }
+                        <span>@_reviewer?.ReviewMessage(_editor.Survey)</span>
                     </div>
                     <div class="qa-hours field">
                         <label for="qa-hours">QA hours</label>
@@ -306,14 +293,11 @@
     [Parameter] public int SurveyId { get; set; }
 
     private MultiCropSurveyEditorDto? _editor;
-    private Staff? _actingAgronomist;
+    private SurveyQaReviewer? _reviewer;
     private bool _loading = true;
     private bool _busy;
     private bool _success;
-    private bool _isAdmin;
-    private bool _isSurveyCreator;
     private double _qaHours;
-    private string? _currentEmail;
     private string? _message;
 
     private sealed record WorkflowStep(int Number, int StatusId, string Label);
@@ -348,8 +332,7 @@
 
     private bool CanUseForwardAction =>
         ForwardAction?.Action != MultiCropSurveyWorkflowAction.CompleteQa ||
-        (_isAdmin && _isSurveyCreator) ||
-        (_actingAgronomist is not null && _actingAgronomist.StaffId != _editor?.Survey.AgronomistId);
+        (_editor is not null && _reviewer?.CanCompleteQa(_editor.Survey) == true);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -363,29 +346,9 @@
         else
         {
             _qaHours = _editor.Survey.QaHours;
-            await ResolveActingAgronomistAsync();
+            _reviewer = await _workflow.GetReviewerAsync(_editor.Survey, _editor.Agronomists);
         }
         _loading = false;
-    }
-
-    private async Task ResolveActingAgronomistAsync()
-    {
-        if (_editor is null) return;
-        var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
-        _isAdmin = authenticationState.User.IsInRole(MetaGrowRoles.Admin);
-        _currentEmail = authenticationState.User.FindFirstValue(ClaimTypes.Email)
-            ?? authenticationState.User.Identity?.Name
-            ?? "MetaGrow";
-
-        var emails = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { _currentEmail };
-        var (additionalEmails, _) = await AccountApi.GetEmailsAsync();
-        foreach (var address in additionalEmails?.Where(item => item.IsConfirmed) ?? [])
-            emails.Add(address.Email);
-
-        _isSurveyCreator = !string.IsNullOrWhiteSpace(_editor.Survey.CreatedBy) &&
-            emails.Contains(_editor.Survey.CreatedBy);
-        _actingAgronomist = _editor.Agronomists.FirstOrDefault(staff =>
-            !string.IsNullOrWhiteSpace(staff.Email) && emails.Contains(staff.Email));
     }
 
     private async Task SaveAsync() => await SaveAsync(showSuccess: true);
@@ -415,7 +378,7 @@
                 KeyFindings2 = survey.KeyFindings2,
                 ActiveBlockIds = [.. _editor.ActiveBlockIds],
                 ExpectedModificationDate = survey.ModificationDate,
-                ModifiedBy = _currentEmail ?? "MetaGrow"
+                ModifiedBy = _reviewer?.Email ?? "MetaGrow"
             };
 
             var updated = await TgsApi.UpdateMultiCropSurveyEditor(SurveyId, request);
@@ -426,9 +389,10 @@
             }
 
             _editor = updated;
-            _qaHours = updated.Survey.QaHours;
             if (showSuccess)
             {
+                // A workflow save is followed by a transition that still needs the reviewer's entered hours.
+                _qaHours = updated.Survey.QaHours;
                 _success = true;
                 _message = "Survey changes saved.";
             }
@@ -442,45 +406,17 @@
 
     private async Task TransitionAsync(MultiCropSurveyWorkflowAction action)
     {
-        if (_editor is null || !await SaveAsync(showSuccess: false)) return;
-        if (action == MultiCropSurveyWorkflowAction.CompleteQa && !CanUseForwardAction)
-        {
-            SetError("Another agronomist must complete QA for this survey unless you are an administrator.");
-            return;
-        }
-
-        string? metaGrowAccessToken = null;
-        if (action == MultiCropSurveyWorkflowAction.CompleteQa && _isAdmin)
-        {
-            var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
-            metaGrowAccessToken = await ApiTokens.GetAccessTokenAsync(authenticationState.User);
-            if (string.IsNullOrWhiteSpace(metaGrowAccessToken))
-            {
-                SetError("Your session has expired. Please sign in again before completing QA.");
-                return;
-            }
-        }
+        if (_busy || _editor is null || _reviewer is null || !await SaveAsync(showSuccess: false)) return;
 
         _busy = true;
         _message = null;
         _success = false;
         try
         {
-            var updated = await TgsApi.TransitionMultiCropSurvey(
-                SurveyId,
-                new MultiCropSurveyTransitionRequest
-                {
-                    Action = action,
-                    ActingAgronomistId = _actingAgronomist?.StaffId ??
-                        (_isAdmin && _isSurveyCreator ? _editor.Survey.AgronomistId : 0),
-                    QaHours = _qaHours,
-                    ExpectedModificationDate = _editor.Survey.ModificationDate,
-                    ModifiedBy = _currentEmail ?? "MetaGrow"
-                },
-                metaGrowAccessToken);
+            var (updated, error) = await _workflow.TransitionAsync(_editor.Survey, _reviewer, action, _qaHours);
             if (updated is null)
             {
-                SetError(TgsApi.ErrorMessage ?? "The survey status could not be changed.");
+                SetError(error!);
                 return;
             }
 
@@ -508,7 +444,8 @@
             SetError("Select an agronomist.");
             return false;
         }
-        if (!IsQuarterHour(_editor.Survey.SurveyHours) || !IsQuarterHour(_editor.Survey.ReportHours))
+        if (!SurveyWorkflowClient.IsQuarterHour(_editor.Survey.SurveyHours) ||
+            !SurveyWorkflowClient.IsQuarterHour(_editor.Survey.ReportHours))
         {
             SetError("Survey and report hours must be entered in quarter-hour increments.");
             return false;
@@ -550,9 +487,6 @@
         MultiCropSurveyStatus.Complete => "complete",
         _ => "in-progress"
     };
-
-    private static bool IsQuarterHour(double value) =>
-        value >= 0 && Math.Abs((value * 4) - Math.Round(value * 4)) < 0.0001;
 
     private void BackToSurveys() => Navigation.NavigateTo("/surveys/multicrop");
     private void ViewReport() => Navigation.NavigateTo($"/surveys/multicrop/{SurveyId}/report");

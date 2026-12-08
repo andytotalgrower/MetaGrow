@@ -14,6 +14,7 @@ public sealed class OpenAiResponseService
     private readonly ResponsesClient? _client;
     private readonly ILogger<OpenAiResponseService> _logger;
     public string Model { get; }
+    public bool IsConfigured => _client is not null;
 
     public OpenAiResponseService(IConfiguration configuration, ILogger<OpenAiResponseService> logger)
     {

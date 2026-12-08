@@ -42,21 +42,50 @@
             <p class="block-summary-list">@string.Join(", ", reportBlocks.Select(block => block.Name))</p>
         </section>
         <h3>Key Actions</h3>
-        @* This explicit shortcut opens staff review and requests suggestions there, without altering saved advice. *@
-        @if (!PrintLayout && CanSuggestKeyActions && SoilReportAiDraftRules.CanRequestSuggestions(Document))
+        @* An automatic draft is staff-only and cannot replace saved advice or an approved revision. *@
+        @{ var showDraftActions = !PrintLayout && KeyActionDraft is not null && SoilReportAiDraftRules.CanRequestSuggestions(Document) && (Document.Actions.Count == 0 || KeyActionDraft.AiSuggestionReceipts.Count > 0 && KeyActionDraft.ExpectedRevisionId == Document.Id && KeyActionDraft.ExpectedVersion == ReportVersion); }
+        @if (!showDraftActions || Document.Actions.Count > 0)
         {
-            <div class="key-action-tools no-print"><DxButton Text="Suggestions" IconCssClass="icon icon-ai" Click="SuggestKeyActions" /></div>
+            @if (!showDraftActions && ShowEditActionsButton) { <div class="key-action-tools no-print">@EditActionsButton</div> }
+            @if (Document.Actions.Count == 0) { <p>No additional actions have been recorded.</p> }
+            else if (!PrintLayout && ChangeSavedAction.HasDelegate && SoilReportActionChange.CanChange(Document.Status))
+            {
+                <SoilReportSavedActions @key="(Document.Id, ReportVersion)" Document="Document" Version="ReportVersion"
+                                        Changed="ChangeSavedAction" Busy="KeyActionDraftBusy" />
+            }
+            else
+            {
+                @foreach (var action in Document.Actions)
+                {
+                    <div class="action"><h4>@action.Title</h4><p class="preserve-lines">@SoilReportActionNotes.DisplayText(action)</p></div>
+                }
+            }
         }
-        @{ var displayedActions = !PrintLayout && KeyActionDraft is not null ? KeyActionDraft : Document.Actions; }
-        @if (!PrintLayout && KeyActionDraft is not null)
-        { <p class="review-notice no-print">AI-generated draft actions — review and Save and preview before they appear in printed or shared reports.</p> }
-        @if (displayedActions.Count == 0) { <p>No additional actions have been recorded.</p> }
-        @foreach (var action in displayedActions)
+        @if (showDraftActions)
         {
-            <div class="action"><h4>@action.Title</h4><p class="preserve-lines">@action.Text</p></div>
+            <p class="review-notice no-print">Accept AI-generated draft actions to save them to the report. If there is no Summary yet, accepting a detail also saves its Summary.</p>
+            <SoilReportKeyActionDraft @key="KeyActionDraft" Draft="KeyActionDraft!" Busy="KeyActionDraftBusy"
+                                     EditActionsButton="@(ShowEditActionsButton ? EditActionsButton : null)"
+                                     CanReview="SaveKeyActionDraft.HasDelegate" Changed="KeyActionDraftChanged" SaveRequested="SaveKeyActionDraft" />
         }
-        @if (Document.Options.IncludeSoil) { <p class="muted">Recommendations are expressed in kg/ha. Historical averages are unweighted across all available blocks for each survey in the preceding three years.</p> }
-        @if (Document.ShowsTissue) { <p class="muted">Tissue readings are compared with the selected tissue targets. Only tissue samples linked to the survey’s soil blocks are included.</p> }
+        @if (Document.Options.IncludeSoil || Document.ShowsTissue)
+        {
+            <ol class="muted action-notes" aria-label="Report notes">
+                @if (Document.Options.IncludeSoil && Show(SoilReportSection.BalanceRecommendations) &&
+                    (Document.ShowProductTableActionNote || SoilReportActionNotes.Applies(Document, showDraftActions ? [.. Document.Actions, .. KeyActionDraft!.Actions] : Document.Actions)))
+                {
+                    <li>@SoilReportActionNotes._productTableNote</li>
+                }
+                @if (Document.Options.IncludeSoil)
+                {
+                    <li>Recommendations are expressed in kg/ha. Historical averages are unweighted across all available blocks for each survey in the preceding three years.</li>
+                }
+                @if (Document.ShowsTissue)
+                {
+                    <li>Tissue readings are compared with the selected tissue targets. Only tissue samples linked to the survey’s soil blocks are included.</li>
+                }
+            </ol>
+        }
     </section>
     }
     @if (reportSection == SoilReportSection.StatusOverview && Show(SoilReportSection.StatusOverview, Document.Options.ShowStatusOverview))
@@ -163,7 +192,7 @@
     @if (reportSection == SoilReportSection.BalanceRecommendations && Document.Options.IncludeSoil && Show(SoilReportSection.BalanceRecommendations))
     {
         var layout = _balanceLayout;
-        @foreach (var page in PrintLayout ? layout.Pages : [SoilReportAmountLayoutService.ScreenPage(Document, SoilReportSection.BalanceRecommendations)])
+        @foreach (var page in PrintLayout ? layout.Pages : [SoilReportAmountLayoutService.ScreenPage(Document, SoilReportSection.BalanceRecommendations, ShowPlannedEffect)])
         {
             var blocks = page.Blocks;
             <section class="@($"soil-sheet amount-sheet{(layout.Landscape ? " landscape-sheet" : "")}{(!PrintLayout && RecommendationsEditor is not null ? " recommendation-editing" : "")}")" data-fit-table="@(!PrintLayout && RecommendationsEditor is not null ? null : "")">
@@ -176,11 +205,12 @@
                 }
                 else
                 {
-                @if (!PrintLayout && CanEditRecommendations || !PrintLayout && HasRateChanges)
+                @if (!PrintLayout && (CanEditRecommendations || HasRateChanges || CancelRateGrouping.HasDelegate))
                 {
                     <div class="recommendation-tools">
                         @if (CanEditRecommendations) { <DxButton Text="Edit" IconCssClass="oi oi-pencil" Click="EditRecommendations" /><DxButton Text="Group Rates" IconCssClass="icon icon-ai" RenderStyle="ButtonRenderStyle.Info" Enabled="CanGroupRecommendations" Click="GroupRecommendations" /> }
                         @if (HasRateChanges) { <DxButton Text="Apply All" IconCssClass="oi oi-check" RenderStyle="ButtonRenderStyle.Info" Enabled="CanApplyRateChanges" Click="@(() => ApplyRateGrouping.InvokeAsync(new()))" /> }
+                        @if (CancelRateGrouping.HasDelegate) { <DxButton Text="Cancel" IconCssClass="oi oi-action-undo" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!RateGroupingBusy)" aria-label="Cancel rate grouping" title="Restore the rates from before this grouping" Click="CancelRateGrouping" /> }
                     </div>
                 }
                 <p>Application rates in kg/ha. An asterisk indicates an agronomist adjustment.</p>
@@ -209,6 +239,39 @@
                 }
             </section>
         }
+    }
+    @* Render once after all balancing pages; shared and printed reports contain only accepted block-specific advice. *@
+    @if (reportSection == SoilReportSection.BalanceRecommendations && Document.Options.IncludeSoil && Show(SoilReportSection.BalanceRecommendations) &&
+        (ShowBiologicalEditor || Document.BiologicalProducts.Any(p => p.Accepted)))
+    {
+        <section class="soil-sheet biological-products">
+            <SoilReportSheetHeader Document="Document" Brand="Brand" Title="Biological Products" />
+            @foreach (var item in Document.BiologicalProducts.Where(p => p.Accepted))
+            {
+                <article><div class="bio-item-heading"><h3 class="mb-0">@item.Product@if (!string.IsNullOrWhiteSpace(item.Timing)) { <text> · @item.Timing</text> }</h3>
+                    @if (ShowBiologicalEvidence && !PrintLayout && ChangeSavedProduct.HasDelegate && SoilReportActionChange.CanChange(Document.Status))
+                    {
+                        <AuthorizeView Roles="@(ApiModels.MetaGrow.MetaGrowRoles.Admin + "," + ApiModels.MetaGrow.MetaGrowRoles.AgricultureManager + "," + ApiModels.MetaGrow.MetaGrowRoles.Agronomist)">
+                            <div class="bio-item-tools no-print">
+                                <SavedBiologicalProductControls @key="(Document.Id, ReportVersion, item.Id)" Document="Document" Product="item"
+                                    Version="ReportVersion" Changed="ChangeSavedProduct" Busy="KeyActionDraftBusy" />
+                            </div>
+                        </AuthorizeView>
+                    }
+                    </div>
+                    @if (item.ApplicablePeriod != null) { <p>@item.DisplayDates()</p> }
+                    <p><strong>@item.Crop</strong> · @string.Join(", ", Document.ReportedBlocks.Where(b => item.LabSoilIds.Contains(b.LabSoilId)).Select(b => b.Name).Distinct())</p>
+                    <p>@item.Text</p>
+                    @if (ShowBiologicalEvidence && !PrintLayout && item.Evidence != null) { <BiologicalProductEvidence Value="item.Evidence" /> }
+                </article>
+            }
+            @if (ShowBiologicalEditor)
+            {
+                <AuthorizeView Roles="@(ApiModels.MetaGrow.MetaGrowRoles.Admin + "," + ApiModels.MetaGrow.MetaGrowRoles.AgricultureManager + "," + ApiModels.MetaGrow.MetaGrowRoles.Agronomist)">
+                    @BiologicalEditor
+                </AuthorizeView>
+            }
+        </section>
     }
     @* Farm history needs two sampling dates to compare; multiple blocks or surveys on one day are not history. *@
     @if (reportSection == SoilReportSection.History && Document.Options.IncludeSoil && Show(SoilReportSection.History, Document.Options.ShowHistory) && Document.History.Select(round => round.Date.Date).Distinct().Count() > 1)
@@ -446,12 +509,28 @@
     [Parameter] public string? BrandKey { get; set; }
     // Personal visibility choices never modify the frozen report or its material selection.
     [Parameter] public SoilReportSectionPreference? Sections { get; set; }
+    // Default to grower content even if a caller supplies a full, unredacted staff document.
+    [Parameter] public bool ShowBiologicalEvidence { get; set; }
+    [Parameter] public RenderFragment? BiologicalEditor { get; set; }
+    [Parameter] public EventCallback<SavedBiologicalChange> ChangeSavedProduct { get; set; }
+    // Shared and print renderers never instantiate the private review component or request suggestions.
+    private bool ShowBiologicalEditor => ShowBiologicalEvidence && !PrintLayout && BiologicalEditor != null;
     [Parameter] public bool PrintLayout { get; set; }
     [Parameter] public bool CanEditRecommendations { get; set; }
     // Public/shared callers leave these unset; workflow status also protects frozen revisions.
-    [Parameter] public bool CanSuggestKeyActions { get; set; }
-    [Parameter] public EventCallback SuggestKeyActions { get; set; }
-    [Parameter] public List<SoilReportAction>? KeyActionDraft { get; set; }
+    [Parameter] public bool CanEditKeyActions { get; set; }
+    [Parameter] public EventCallback EditKeyActions { get; set; }
+    // A saved row is addressed by its position within this exact revision and workflow version.
+    [Parameter] public long ReportVersion { get; set; }
+    [Parameter] public EventCallback<SoilReportActionChange> ChangeSavedAction { get; set; }
+    // Both report layouts use the same staff shortcut and workflow eligibility.
+    private bool ShowEditActionsButton => !PrintLayout && CanEditKeyActions && SoilReportAiDraftRules.CanRequestSuggestions(Document);
+    private RenderFragment EditActionsButton => @<DxButton Text="Edit" IconCssClass="oi oi-pencil" aria-label="Edit key actions" Click="EditKeyActions" />;
+    [Parameter] public SoilReportEdit? KeyActionDraft { get; set; }
+    // Draft review is explicitly enabled by the authenticated host, never by AI provenance alone.
+    [Parameter] public bool KeyActionDraftBusy { get; set; }
+    [Parameter] public EventCallback<List<SoilReportAction>> SaveKeyActionDraft { get; set; }
+    [Parameter] public EventCallback KeyActionDraftChanged { get; set; }
     [Parameter] public EventCallback EditRecommendations { get; set; }
     [Parameter] public RenderFragment? RecommendationsEditor { get; set; }
     [Parameter] public bool CanGroupRecommendations { get; set; }
@@ -459,10 +538,14 @@
     [Parameter] public SoilReportAiRateGroupingBatch? RateGroupingBatch { get; set; }
     [Parameter] public bool RateGroupingBusy { get; set; }
     [Parameter] public EventCallback<SoilReportRateGroupingSelection> ApplyRateGrouping { get; set; }
+    // Remains available after Apply All while the staff page can restore the original reviewed rates.
+    [Parameter] public EventCallback CancelRateGrouping { get; set; }
     // Historical previews must not replace the current report's global print-page footer rules.
     [Parameter] public bool IncludePrintFooter { get; set; } = true;
     private ReportBrandOption Brand => ReportBranding.Get(BrandKey);
     private List<SoilReportBlock> Included => Document.ReportedBlocks;
+    // Staff and shared reports use the same visibility choice for the screen and print layouts.
+    private bool ShowPlannedEffect => Sections?.ShowPlannedEffect ?? true;
     private bool Show(SoilReportSection section, bool legacy = true) => section == SoilReportSection.Cover
         || (Sections?.Includes(section) ?? legacy);
     // Block headings identify the saved amounts in both the continuous screen table and its printed column groups.
@@ -476,7 +559,7 @@
         _requirementsLayout = Document.Options.IncludeSoil && Show(SoilReportSection.RequiredAmounts, Document.Options.ShowRequiredAmounts)
             ? SoilReportAmountLayoutService.Layout(Document, SoilReportSection.RequiredAmounts) : new(false, []);
         _balanceLayout = Document.Options.IncludeSoil && Show(SoilReportSection.BalanceRecommendations)
-            ? SoilReportAmountLayoutService.Layout(Document, SoilReportSection.BalanceRecommendations) : new(false, []);
+            ? SoilReportAmountLayoutService.Layout(Document, SoilReportSection.BalanceRecommendations, ShowPlannedEffect) : new(false, []);
     }
     // Vertical names free both renderers to size block columns by their figures instead of name length.
     private double AmountFontSize => PrintLayout ? SoilReportPrintLayout._amountPrintFontSize : SoilReportPrintLayout._amountScreenFontSize;
@@ -513,7 +596,12 @@
                 @if (changes?.Any(change => change.Product == product) == true)
                 {
                 @* Transient review rows do not contribute to the saved table's viewport sizing or alternating shading. *@
-                <tr class="ai-rate-row" data-fit-exclude><th scope="row"><div class="rate-row-tools"><span>@product (AI)</span><DxButton IconCssClass="oi oi-check" CssClass="rate-apply-icon" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Info" Enabled="CanApplyRateChanges" aria-label="@($"Apply AI rates for {product}")" title="@($"Apply AI rates for {product}")" Click="@(() => ApplyRateGrouping.InvokeAsync(new(Product: product)))" /></div></th>
+                <tr class="ai-rate-row" data-fit-exclude><th scope="row" aria-label="@($"{product} proposed AI rates")">
+                    <div class="rate-row-tools">
+                        <span class="rate-product-label"><span>@product</span><span class="icon icon-ai" aria-hidden="true" title="AI proposed rate"></span></span>
+                        <DxButton IconCssClass="oi oi-check" CssClass="rate-apply-icon" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Info" Enabled="CanApplyRateChanges" aria-label="@($"Apply AI rates for {product}")" title="@($"Apply AI rates for {product}")" Click="@(() => ApplyRateGrouping.InvokeAsync(new(Product: product)))" />
+                    </div>
+                </th>
                 @foreach (var block in page.Blocks)
                 {
                     var item = block.Recommendations.FirstOrDefault(item => item.Product == product);

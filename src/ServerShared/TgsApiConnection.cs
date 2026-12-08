@@ -2,7 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using Metagen.Shared.Services;
 
-namespace MetaGrow.Web.Services;
+namespace MetaGrow.Server;
 
 internal sealed record TgsApiConnection(Uri BaseUri, AuthenticationHeaderValue Authorization)
 {

@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
+    <Compile Include="..\ServerShared\TgsApiConnection.cs" Link="Services\TgsApiConnection.cs" />
+    <!-- Extract page-level citations locally; the guide library never needs to upload a PDF to an AI provider. -->
+    <PackageReference Include="PdfPig" Version="0.1.12" />
+    <PackageReference Include="Azure.Identity" Version="1.17.1" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.14" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.14" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.14" />
@@ -22,6 +26,9 @@
 
   <ItemGroup>
     <!-- Publish only the compact runtime library; source archives and replacement files stay local and git-ignored. -->
+    <Content Remove="App_Data\ProductLibrary\**" />
+    <InternalsVisibleTo Include="MetaGrow.Api.Tests" />
+    <None Remove="App_Data\ProductLibrary\**" />
     <None Update="App_Data\References\SoilRecommendations.sqlite" CopyToOutputDirectory="Never" CopyToPublishDirectory="Always" />
   </ItemGroup>
 

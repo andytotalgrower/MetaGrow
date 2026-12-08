@@ -8,21 +8,35 @@ public enum SoilReportSection
 }
 
 /// <summary>Presentation choices only; source values, material selection and approved revisions are never edited.</summary>
-public sealed class SoilReportSectionPreference
+public sealed class SoilReportSectionPreference : System.Text.Json.Serialization.IJsonOnDeserializing, System.Text.Json.Serialization.IJsonOnDeserialized
 {
     private static readonly (SoilReportSection Key, string Label)[] _sections = [
         (SoilReportSection.Cover, "Cover"), (SoilReportSection.Summary, "Report summary and key actions"),
+        (SoilReportSection.BalanceRecommendations, "Soil balance recommendations"),
         (SoilReportSection.StatusOverview, "Status overview"), (SoilReportSection.BlockResults, "Block results"),
         (SoilReportSection.RequiredAmounts, "Theoretical elemental requirements"),
-        (SoilReportSection.BalanceRecommendations, "Soil balance recommendations"),
         (SoilReportSection.History, "Historical farm averages"), (SoilReportSection.SugarInputs, "Sugarcane allowable inputs"),
         (SoilReportSection.IndividualBlockDetails, "Individual block details"), (SoilReportSection.Notes, "Notes and application guidance")];
     // The manager page and personal selector share the same ordered section catalogue.
     public static IReadOnlyList<(SoilReportSection Key, string Label)> Sections => _sections;
     // The standard report includes every main section; individual detail pages are optional.
     public List<SoilReportSection> HiddenSections { get; set; } = [SoilReportSection.IndividualBlockDetails];
+    // Planned effect belongs beneath the balancing table. Older saved preferences include it by default.
+    public bool ShowPlannedEffect { get; set; } = true;
     // Older preference JSON has no order: its initializer retains the established report sequence.
     public List<SoilReportSection> SectionOrder { get; set; } = _sections.Select(section => section.Key).ToList();
+
+    // Earlier clients also saved the original default as an explicit list. Upgrade that exact
+    // sequence once, preserving custom orders and any subsequent decision to move the section back.
+    public int OrderVersion { get; set; } = 1;
+    void System.Text.Json.Serialization.IJsonOnDeserializing.OnDeserializing() => OrderVersion = 0;
+    void System.Text.Json.Serialization.IJsonOnDeserialized.OnDeserialized()
+    {
+        if (OrderVersion != 0) return;
+        if (SectionOrder?.SequenceEqual(Enum.GetValues<SoilReportSection>()) == true)
+            SectionOrder = _sections.Select(section => section.Key).ToList();
+        OrderVersion = 1;
+    }
 
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<SoilReportSection> OrderedSections => new[] { SoilReportSection.Cover }

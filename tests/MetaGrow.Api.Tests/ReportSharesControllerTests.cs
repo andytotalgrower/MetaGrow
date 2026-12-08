@@ -73,6 +73,10 @@ public sealed class ReportSharesControllerTests
             Tissue = new() { Samples = [new() { LabTissueId = 1, BlockName = "North", Values = new() { ["NitrogenPc"] = new() { Value = 3.6 } } }],
                 Matches = [new(1, 3, "North", "manual", "Internal tissue confirmation", "reviewer", "reviewer@example.test")] } };
         var state = new SoilReportState { SurveyId = 44, Version = 7, CurrentRevisionId = revisionId, Status = status };
+        var evidence = new BiologicalEvidence("internal-edition", new("Evergrow", "Cane", "Planting", "Source wording", "Internal source"),
+            new(2026, 12, 8), [], "Weather point", "Calendar", "Rainfall");
+        var biological = new BiologicalSuggestion(Guid.NewGuid(), "Evergrow", "Cane", "Planting", [1], "Reviewed wording", evidence, true);
+        document.BiologicalProducts = [biological, biological with { Accepted = false, Text = "Dismissed advice" }];
         database.SoilReportStates.Add(state);
         database.SoilReportRevisions.Add(new() { Id = revisionId, SurveyId = 44, Number = 1, DocumentJson = System.Text.Json.JsonSerializer.Serialize(document) });
         // Snapshots are created in Editing; later QA status is recorded against the same revision.
@@ -92,6 +96,15 @@ public sealed class ReportSharesControllerTests
         Assert.Equal(soil, access.SoilReport.Options.IncludeSoil); Assert.Equal(tissue, access.SoilReport.Options.IncludeTissue);
         Assert.Empty(access.SoilReport.Trace); Assert.Empty(access.SoilReport.DefinitionSnapshot);
         Assert.Empty(access.SoilReport.SampleMatches);
+        if (soil)
+        {
+            var publicProduct = Assert.Single(access.SoilReport.BiologicalProducts);
+            Assert.Equal("Reviewed wording", publicProduct.Text);
+            Assert.Null(publicProduct.Evidence);
+            // Check the wire representation as well as the deserialized object.
+            Assert.False(System.Text.Json.JsonSerializer.SerializeToElement(publicProduct).TryGetProperty("Evidence", out _));
+        }
+        else Assert.Empty(access.SoilReport.BiologicalProducts);
         // Clients receive the frozen tissue reading without internal matching reasons or staff attribution.
         Assert.Empty(access.SoilReport.Tissue.Matches);
         Assert.Equal(3.6, Assert.Single(access.SoilReport.Tissue.Samples).Values["NitrogenPc"].Value);

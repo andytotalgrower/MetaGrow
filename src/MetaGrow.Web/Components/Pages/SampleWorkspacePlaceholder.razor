@@ -6,6 +6,7 @@
 @using Metagen.Shared.Services
 @attribute [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist + "," + MetaGrowRoles.Accountant)]
 @inject ITgsApiService TgsApi
+@inject SoilReportApiClient _soilReports
 @inject ApiTokenService ApiTokens
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject NavigationManager Navigation
@@ -1017,7 +1018,7 @@
         _busy = true;
         try
         {
-            var updated = await TgsApi.TransitionSampleSurvey(
+            var result = await _soilReports.TransitionSurvey(TgsApi,
                 SurveyId,
                 new SampleSurveyTransitionRequest
                 {
@@ -1027,6 +1028,7 @@
                     ModifiedBy = authenticationState.User.Identity?.Name ?? "MetaGrow"
                 },
                 accessToken);
+            var updated = result.Survey;
             if (updated is null)
             {
                 SetError(TgsApi.ErrorMessage ?? "The Sample survey status could not be changed.");
@@ -1037,8 +1039,13 @@
             var lane = category == SampleSurveyCategory.Metagen ? updated.Metagen : updated.Nutrition;
             ShowToast(
                 "Status updated",
-                $"{SampleSurveyCategoryNames.DisplayName(category)} moved to {lane?.WorkflowName.ToLowerInvariant() ?? "the next stage"}.",
+                result.Pending ? "Report delivery recorded. Chemistry survey update pending." :
+                    $"{SampleSurveyCategoryNames.DisplayName(category)} moved to {lane?.WorkflowName.ToLowerInvariant() ?? "the next stage"}.",
                 ToastRenderStyle.Success);
+        }
+        catch (Exception ex)
+        {
+            SetError(ex.Message);
         }
         finally { _busy = false; }
     }

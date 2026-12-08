@@ -19,6 +19,12 @@
         <div class="photo-message error">@_message</div>
         <DxButton Text="Back to report" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToReport" />
     }
+    else if (_report.StatusId == MultiCropSurveyStatus.Complete || _editor.Survey.StatusId == MultiCropSurveyStatus.Complete)
+    {
+        @* A bookmarked photo editor must respect the same completed status as the report toolbar. *@
+        <p role="status">Photos are read-only because this survey is complete.</p>
+        <DxButton Text="View report" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToReport" />
+    }
     else
     {
         <header class="photo-manager-header">
@@ -216,8 +222,12 @@
         _message = "Image added to the survey and report.";
     }
 
-    private void OnFileUploadError(FileUploadErrorEventArgs args) =>
+    private async Task OnFileUploadError(FileUploadErrorEventArgs args)
+    {
+        // If another staff member completed the survey, replace the stale controls with the read-only notice.
         SetError($"Upload of '{args.FileInfo.Name}' failed. Check that it is a JPEG smaller than 20 MB and try again.");
+        await RefreshPhotosAsync();
+    }
 
     private async Task SavePhotoAsync(BananaReportPhotoDto photo)
     {
@@ -226,6 +236,7 @@
         if (!await UpdatePhotoAsync(photo))
         {
             SetError(TgsApi.ErrorMessage ?? "The image comments could not be saved.");
+            await RefreshPhotosAsync();
         }
         else
         {
@@ -274,6 +285,7 @@
         if (!await TgsApi.DeleteBananaSurveyPhoto(photo.PhotoId))
         {
             SetError(TgsApi.ErrorMessage ?? "The image could not be removed.");
+            await RefreshPhotosAsync();
         }
         else
         {
