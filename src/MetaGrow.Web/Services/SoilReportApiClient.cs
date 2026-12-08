@@ -10,6 +10,17 @@ public sealed class SoilReportApiClient(IHttpClientFactory _clients, Authenticat
 {
     public Task<SoilReportSourceOptions> Options() => Send<SoilReportSourceOptions>(HttpMethod.Get, "options");
     public Task<List<SoilReportListItem>> List(string status) => Send<List<SoilReportListItem>>(HttpMethod.Get, "?status=" + Uri.EscapeDataString(status));
+    public async Task<Dictionary<int, string>> SurveyTemplates(IEnumerable<int> surveyIds, CancellationToken token)
+    {
+        // A property link can span many years. Fetch only the surveys in the finder, in bounded batches.
+        var names = new Dictionary<int, string>();
+        foreach (var batch in surveyIds.Distinct().Chunk(500))
+        {
+            var found = await Send<Dictionary<int, string>>(HttpMethod.Post, "survey-templates", batch, token);
+            foreach (var row in found) names[row.Key] = row.Value;
+        }
+        return names;
+    }
     public Task<SoilReportSettings> Settings(int surveyId) => Send<SoilReportSettings>(HttpMethod.Get, $"{surveyId}/settings");
     public Task<SoilReportPreparation> Preparation(int surveyId) => Send<SoilReportPreparation>(HttpMethod.Get, $"{surveyId}/preparation");
     public Task<SoilReportMatchingReview> Matching(int surveyId, bool tissue = false) => Send<SoilReportMatchingReview>(HttpMethod.Get, $"{surveyId}/{(tissue ? "tissue-matching" : "matching")}");
@@ -52,7 +63,7 @@ public sealed class SoilReportApiClient(IHttpClientFactory _clients, Authenticat
     public Task<List<SoilReportRevisionSummary>> Revisions(int surveyId) => Send<List<SoilReportRevisionSummary>>(HttpMethod.Get, $"{surveyId}/revisions");
     public Task<SoilReportDocument> Revision(int surveyId, Guid id) => Send<SoilReportDocument>(HttpMethod.Get, $"{surveyId}/revisions/{id}");
 
-    private async Task<T> Send<T>(HttpMethod method, string path, object? body = null)
+    private async Task<T> Send<T>(HttpMethod method, string path, object? body = null, CancellationToken cancellationToken = default)
     {
         var token = await _tokens.GetAccessTokenAsync((await _authentication.GetAuthenticationStateAsync()).User)
             ?? throw new InvalidOperationException("Your session has expired. Please sign in again.");
@@ -60,7 +71,7 @@ public sealed class SoilReportApiClient(IHttpClientFactory _clients, Authenticat
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (body is not null) request.Content = JsonContent.Create(body);
         using var client = _clients.CreateClient(AuthApiClient.HttpClientName);
-        using var response = await client.SendAsync(request);
+        using var response = await client.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
             var message = response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Conflict
@@ -68,6 +79,6 @@ public sealed class SoilReportApiClient(IHttpClientFactory _clients, Authenticat
                 ? await response.Content.ReadAsStringAsync() : "The soil report request could not be completed. Refresh and try again.";
             throw new InvalidOperationException(message);
         }
-        return await response.Content.ReadFromJsonAsync<T>() ?? throw new InvalidOperationException("No soil report data was returned.");
+        return await response.Content.ReadFromJsonAsync<T>(cancellationToken) ?? throw new InvalidOperationException("No soil report data was returned.");
     }
 }

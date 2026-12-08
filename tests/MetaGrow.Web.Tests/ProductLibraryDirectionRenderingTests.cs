@@ -23,6 +23,37 @@ public sealed class ProductLibraryDirectionRenderingTests
     [InlineData(MetaGrowRoles.AgricultureManager, true)]
     public async Task Add_and_per_timing_edit_controls_follow_the_admin_role(string role, bool matches)
     {
+        var html = await RenderLibrary(role, matches);
+        Assert.Equal(role == MetaGrowRoles.Admin, html.Contains("Add direction"));
+        Assert.Equal(role == MetaGrowRoles.Admin && matches, html.Contains("Edit Example, Cane, Planting"));
+        Assert.Equal(matches, html.Contains("Saved instruction"));
+    }
+
+    [Theory]
+    [InlineData("queued", "Library sync queued")]
+    [InlineData("indexing", "Library sync in progress")]
+    [InlineData("failed", "Source unavailable")]
+    [InlineData("success", "Sync complete")]
+    public async Task Opening_the_library_shows_the_current_run_and_keeps_the_last_edition_readable(string phase, string expected)
+    {
+        var progress = phase switch
+        {
+            "queued" => ProductLibrarySyncProgress.Queued,
+            "indexing" => new ProductLibrarySyncProgress("Checking and indexing crop guides…", 4, 10),
+            _ => null
+        };
+        var status = new ProductLibraryStatus("edition", 10, 3, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow,
+            phase == "success" ? null : "Source unavailable", false, "SharePoint", null, [], progress);
+        var html = await RenderLibrary(MetaGrowRoles.Admin, true, status);
+        Assert.Contains(expected, html);
+        Assert.Contains("Saved instruction", html);
+        Assert.Equal(phase == "failed", html.Contains("Source unavailable"));
+        Assert.Equal(phase == "indexing", html.Contains("4 of 10 guides processed"));
+        Assert.Equal(phase == "indexing", html.Contains("<progress"));
+    }
+
+    private static async Task<string> RenderLibrary(string role, bool matches, ProductLibraryStatus? status = null)
+    {
         var collection = new ServiceCollection().AddLogging();
         collection.AddAuthorizationCore();
         collection.AddDevExpressBlazor();
@@ -36,26 +67,26 @@ public sealed class ProductLibraryDirectionRenderingTests
         {
             builder.OpenComponent<LibraryWithResults>(0);
             builder.AddAttribute(1, nameof(LibraryWithResults.Matches), matches);
+            builder.AddAttribute(2, nameof(LibraryWithResults.Status), status);
             builder.CloseComponent();
         };
-        var html = await renderer.Dispatcher.InvokeAsync(async () =>
+        return await renderer.Dispatcher.InvokeAsync(async () =>
             (await renderer.RenderComponentAsync<CascadingValue<Task<AuthenticationState>>>(ParameterView.FromDictionary(new Dictionary<string, object?>
             {
                 ["Value"] = Task.FromResult(new AuthenticationState(user)), ["ChildContent"] = content
             }))).ToHtmlString());
-        Assert.Equal(role == MetaGrowRoles.Admin, html.Contains("Add direction"));
-        Assert.Equal(role == MetaGrowRoles.Admin && matches, html.Contains("Edit Example, Cane, Planting"));
-        Assert.Equal(matches, html.Contains("Saved instruction"));
     }
 
     // Exercise the real page's role gates with populated and empty results, without writing to the working library.
     public sealed class LibraryWithResults : ProductLibrary
     {
         [Parameter] public bool Matches { get; set; }
+        [Parameter] public ProductLibraryStatus? Status { get; set; }
         protected override Task OnInitializedAsync()
         {
             var result = new ProductLibraryResults("edition", [], Matches ? [new("Example", "Cane", "Planting", "Saved instruction", "Reference")] : [], []);
             typeof(ProductLibrary).GetField("_results", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(this, result);
+            typeof(ProductLibrary).GetField("_status", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(this, Status);
             return Task.CompletedTask;
         }
     }

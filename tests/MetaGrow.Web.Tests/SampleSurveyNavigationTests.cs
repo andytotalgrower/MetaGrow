@@ -39,7 +39,7 @@ public sealed class SampleSurveyNavigationTests
     public async Task Ordinary_visits_restore_all_saved_search_and_filter_values()
     {
         using var page = new Samples();
-        var saved = new SampleSurveyFilterPreferences(new(2025, 9, 1), new(2025, 9, 30), "Reinaudo", 12, "Chemistry", "At lab", 3, 44);
+        var saved = new SampleSurveyFilterPreferences(new(2025, 9, 1), new(2025, 9, 30), "Reinaudo", 12, "Potato", "At lab", 3, "Horticulture");
         var script = new SavedFiltersJs(JsonSerializer.Serialize(saved));
         typeof(Samples).GetProperty("JS", _hidden)!.SetValue(page, script);
         await (Task)typeof(Samples).GetMethod("RestoreFiltersAsync", _hidden)!.Invoke(page, null)!;

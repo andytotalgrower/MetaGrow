@@ -5,10 +5,10 @@ public sealed record SampleSurveyFilterPreferences(
     DateTime EndDate,
     string? PropertySearch,
     int? AgronomistId,
-    string? Category,
+    string? CropSearch,
     string? Workflow,
     int? LabId,
-    int? TestTypeId)
+    string? SoilReportTemplate)
 {
     public static SampleSurveyFilterPreferences CreateDefault(DateTime today)
     {

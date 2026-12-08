@@ -39,10 +39,15 @@ public sealed partial class ProductLibraryTests : IDisposable
     {
         public bool MailDown { get; set; }
         public List<LibraryNotice> Delivered { get; } = [];
+        public Action? ReadingCatalogue { get; set; }
         public List<ReferenceProduct> Products { get; set; } = [new("1", "EV", "Evergrow")];
         public Task<(IProductGuideSource, string)> Connect(LibraryState state, CancellationToken token) =>
             Task.FromResult<(IProductGuideSource, string)>((new LocalGuideSource(_path), _path));
-        public Task<List<ReferenceProduct>> Catalogue(CancellationToken token) => Task.FromResult(Products);
+        public Task<List<ReferenceProduct>> Catalogue(CancellationToken token)
+        {
+            ReadingCatalogue?.Invoke();
+            return Task.FromResult(Products);
+        }
         public Task Notify(LibraryNotice notice, CancellationToken token)
         {
             if (MailDown) throw new IOException("Simulated mail outage");
@@ -63,6 +68,56 @@ public sealed partial class ProductLibraryTests : IDisposable
 
     private ProductLibraryService Service(Inputs inputs, Clock clock) => new(Store, inputs, new(),
         new Host(AppContext.BaseDirectory), clock, NullLogger<ProductLibraryService>.Instance);
+
+    [Fact]
+    public async Task Status_follows_a_retry_from_queue_to_completion_for_an_independent_reader()
+    {
+        Guide("Cane.pdf", "Cane guide");
+        var api = new MetaGrow.Api.Controllers.ProductReferencesController(Store, new(), null!, null!);
+        var state = Store.State();
+        state.Problem = "Previous failure";
+        Store.Save(state);
+        await api.Queue(new(), default);
+        Assert.True(api.Status().Progress?.IsQueued);
+        ProductLibraryStatus? running = null;
+        // Read through a separate store while the worker holds the write lease.
+        await Service(new Inputs(Source) { ReadingCatalogue = () => running = api.Status() }, new Clock()).Tick(default);
+        Assert.Contains("catalogue", running?.Progress?.Message);
+        Assert.False(running!.Progress!.IsQueued);
+        var finished = api.Status();
+        Assert.Null(finished.Progress);
+        Assert.Null(finished.Problem);
+        Assert.Equal(1, finished.Guides);
+        Assert.NotNull(finished.LastGoodUtc);
+    }
+
+    [Fact]
+    public async Task Indexing_reports_real_counts_for_each_guide()
+    {
+        Guide("A.pdf", "First guide");
+        Guide("B.pdf", "Second guide");
+        var updates = new List<ProductLibrarySyncProgress>();
+        await ProductLibrarySync.Publish(Store, Store.State(), new LocalGuideSource(Source), Source, [], [],
+            new Clock().Now, default, updates.Add);
+        var indexed = updates.Where(p => p.Message.Contains("indexing")).ToList();
+        Assert.Equal([0, 1, 2], indexed.Select(p => p.Processed).ToArray());
+        Assert.All(indexed, p => Assert.Equal(2, p.Total));
+    }
+
+    [Fact]
+    public async Task First_sync_publishes_guides_when_loose_directions_were_omitted_from_deployment()
+    {
+        // A working guide source and a new library should suffice on an API host without a ProductReferences folder.
+        Guide("Cane.pdf", "Cane guide");
+        var service = new ProductLibraryService(Store, new Inputs(Source), new(), new Host(_root),
+            new Clock(), NullLogger<ProductLibraryService>.Instance);
+        await service.Tick(default);
+        var state = Store.State();
+        Assert.Null(state.Problem);
+        var edition = Store.Edition(state.Edition)!;
+        Assert.Equal("Cane.pdf", Assert.Single(edition.Guides).Name);
+        Assert.Contains(edition.Directions, d => d.Product == "Evergrow" && d.Timing == "Planting");
+    }
 
     [Fact]
     public async Task Admin_edits_publish_immediately_and_survive_restart_and_packaged_changes()
@@ -142,6 +197,8 @@ public sealed partial class ProductLibraryTests : IDisposable
         inputs.MailDown = true;
         await Assert.ThrowsAsync<IOException>(() => Service(inputs, clock).Tick(default));
         Assert.Single(Store.State().Notices);
+        Assert.Null(Store.State().Progress);
+        Assert.Contains("importing guides from the synced folder", Store.State().Problem);
         Assert.Equal(good.Edition, Store.State().Edition);
         Assert.Equal(good.LastGood, Store.State().LastGood);
         Assert.Equal(2, Assert.Single(Store.Search("planting", null).Matches).Page);

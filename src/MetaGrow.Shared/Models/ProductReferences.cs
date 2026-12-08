@@ -10,7 +10,13 @@ public sealed record ProductGuideHit(ProductGuide Guide, int Page, string Excerp
 public sealed record ProductLibraryEdition(string Id, DateTimeOffset PublishedUtc, string Origin, List<ProductGuide> Guides,
     List<ReferenceProduct> Products, List<ProductDirection> Directions);
 public sealed record ProductLibraryStatus(string? Edition, int Guides, int Products, DateTimeOffset? LastGoodUtc,
-    DateTimeOffset? LastAttemptUtc, string? Problem, bool AlertPending, string Source, string? PendingInventory, List<string> MissingGuides);
+    DateTimeOffset? LastAttemptUtc, string? Problem, bool AlertPending, string Source, string? PendingInventory, List<string> MissingGuides,
+    ProductLibrarySyncProgress? Progress = null);
+// An active scan reports real stages and inventory counts. The previous edition stays readable until publication.
+public sealed record ProductLibrarySyncProgress(string Message, int Processed = 0, int Total = 0, bool IsQueued = false)
+{
+    public static ProductLibrarySyncProgress Queued => new("Waiting for the sync worker. It checks for requests every minute.", IsQueued: true);
+}
 public sealed record ProductLibraryResults(string? Edition, List<ProductGuideHit> Matches, List<ProductDirection> Directions,
     List<ReferenceProduct> Products);
 public sealed record ProductLibraryReconnect(string DriveId, string FolderId);

@@ -4,12 +4,7 @@
 @using MetaGrow.Web.Components.Pages.Index
 <PageTitle>Administration | MetaGrow</PageTitle>
 <div class="admin-page">
-    <header class="mg-hero">
-        <span class="mg-eyebrow">MetaGrow work area</span>
-        <h1>Administration</h1>
-        <p>Manage application settings and references.</p>
-        <hr class="mg-keyline" />
-    </header>
+    <WorkAreaHeader Title="Administration" Description="Manage application settings and references." />
     <ReportBrandPreferenceEditor />
     @* Personal preferences are available to every user; management remains restricted. *@
     <AuthorizeView Roles="@(MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager)">

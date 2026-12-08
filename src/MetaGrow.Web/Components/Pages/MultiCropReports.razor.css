@@ -1,8 +1,6 @@
 /* Shared semantic colours follow the saved light/dark scheme. */
 .reporting-hub { display: grid; gap: 1rem; }
-.title { display: grid; gap: .2rem; }
-.title-header-text { font-size: 1.7rem; font-weight: 700; }
-.title-content-text, .panel-heading p { color: var(--dxds-color-content-neutral-subdued-rest); }
+.panel-heading p { color: var(--dxds-color-content-neutral-subdued-rest); }
 .report-tabs { border-bottom: 1px solid var(--dxds-color-border-neutral-subdued-rest); display: flex; gap: .25rem; overflow-x: auto; }
 .report-tabs a { border-bottom: 3px solid transparent; color: inherit; font-weight: 600; padding: .75rem 1rem; text-decoration: none; white-space: nowrap; }
 .report-tabs a.active { border-bottom-color: var(--mg-link); color: var(--mg-link); }

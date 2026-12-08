@@ -11,20 +11,16 @@
 <PageTitle>Farm setup | MetaGrow</PageTitle>
 
 <div class="farm-setup-page">
-    <header class="farm-hero">
-        <div>
-            <span class="eyebrow">Farm administration</span>
-            <h1>Farm setup</h1>
-            <p>Find a property, maintain its details, then manage its banana and multi-crop blocks in one place.</p>
-        </div>
+    <WorkAreaHeader Eyebrow="Farm administration" Title="Farm setup"
+                    Description="Find a property, maintain its details, then manage its banana and multi-crop blocks in one place.">
         <div class="farm-hero-actions">
             <DxButton Text="Potential duplicates" RenderStyle="ButtonRenderStyle.Secondary"
-                      RenderStyleMode="ButtonRenderStyleMode.Outline" Click="OpenDuplicateFarms" />
+                      Click="OpenDuplicateFarms" />
             <DxButton Text="Reporting groups" RenderStyle="ButtonRenderStyle.Secondary"
-                      RenderStyleMode="ButtonRenderStyleMode.Outline" Click="OpenReportingGroups" />
+                      Click="OpenReportingGroups" />
             <DxButton Text="New property" RenderStyle="ButtonRenderStyle.Primary" Click="NewProperty" Enabled="@(!_busy)" />
         </div>
-    </header>
+    </WorkAreaHeader>
 
     @if (!string.IsNullOrWhiteSpace(_message))
     {

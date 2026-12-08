@@ -4,7 +4,8 @@ namespace MetaGrow.Shared.Models;
 public enum SoilReportSection
 {
     Cover = 0, Summary = 1, StatusOverview = 2, BlockResults = 3, RequiredAmounts = 4,
-    BalanceRecommendations = 5, History = 6, SugarInputs = 7, IndividualBlockDetails = 8, Notes = 9
+    BalanceRecommendations = 5, History = 6, SugarInputs = 7, IndividualBlockDetails = 8, Notes = 9,
+    BiologicalProducts = 10
 }
 
 /// <summary>Presentation choices only; source values, material selection and approved revisions are never edited.</summary>
@@ -13,6 +14,7 @@ public sealed class SoilReportSectionPreference : System.Text.Json.Serialization
     private static readonly (SoilReportSection Key, string Label)[] _sections = [
         (SoilReportSection.Cover, "Cover"), (SoilReportSection.Summary, "Report summary and key actions"),
         (SoilReportSection.BalanceRecommendations, "Soil balance recommendations"),
+        (SoilReportSection.BiologicalProducts, "Biological Products"),
         (SoilReportSection.StatusOverview, "Status overview"), (SoilReportSection.BlockResults, "Block results"),
         (SoilReportSection.RequiredAmounts, "Theoretical elemental requirements"),
         (SoilReportSection.History, "Historical farm averages"), (SoilReportSection.SugarInputs, "Sugarcane allowable inputs"),
@@ -28,14 +30,22 @@ public sealed class SoilReportSectionPreference : System.Text.Json.Serialization
 
     // Earlier clients also saved the original default as an explicit list. Upgrade that exact
     // sequence once, preserving custom orders and any subsequent decision to move the section back.
-    public int OrderVersion { get; set; } = 1;
+    public int OrderVersion { get; set; } = 2;
     void System.Text.Json.Serialization.IJsonOnDeserializing.OnDeserializing() => OrderVersion = 0;
     void System.Text.Json.Serialization.IJsonOnDeserialized.OnDeserialized()
     {
-        if (OrderVersion != 0) return;
-        if (SectionOrder?.SequenceEqual(Enum.GetValues<SoilReportSection>()) == true)
+        if (OrderVersion >= 2) return;
+        var biological = SoilReportSection.BiologicalProducts;
+        var balancing = SoilReportSection.BalanceRecommendations;
+        if (OrderVersion == 0 && SectionOrder?.SequenceEqual(Enum.GetValues<SoilReportSection>().Where(section => section != biological)) == true)
             SectionOrder = _sections.Select(section => section.Key).ToList();
-        OrderVersion = 1;
+        // Biological products previously followed balancing wherever it moved and inherited its visibility.
+        var index = SectionOrder?.IndexOf(balancing) ?? -1;
+        if (SectionOrder is not null && index >= 0 && !SectionOrder.Contains(biological))
+            SectionOrder.Insert(index + 1, biological);
+        if (HiddenSections?.Contains(balancing) == true && !HiddenSections.Contains(biological))
+            HiddenSections.Add(biological);
+        OrderVersion = 2;
     }
 
     [System.Text.Json.Serialization.JsonIgnore]

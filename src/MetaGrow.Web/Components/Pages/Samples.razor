@@ -27,10 +27,7 @@
 <div class="samples-page">
     <FarmSurveyContext PropertyId="RequestedPropertyId" PropertyName="@RequestedProperty" Label="Samples" AllRecordsUrl="/surveys/samples" />
 
-    <div class="title">
-        <div class="title-header-text">Sample surveys</div>
-        <div class="title-content-text">Find one survey across all laboratories and sample categories.</div>
-    </div>
+    <WorkAreaHeader Title="Sample surveys" Description="Find sample surveys by property, crop or laboratory." />
 
     <SampleAreaNavigation ActivePage="surveys" GuideRequested="@(() => _importGuideRequest++)" />
 
@@ -92,7 +89,7 @@
     }
 
     <SampleImportGuideTarget Destination="surveys" Label="Find your existing sample survey" RequestVersion="_importGuideRequest" Ready="@(!_loading)"
-                             Instruction="Find your survey below, then select Import beside it. Set the survey-date range; results update automatically after a short pause. Then narrow the results by property if needed.">
+                             Instruction="Find your survey below, then select Import beside it. Set the survey-date range, then narrow the results by property or crop if needed. Results update after a short pause.">
     <section class="filter-panel" aria-labelledby="sample-search-heading">
         <div class="filter-heading">
             <h2 id="sample-search-heading">Search and filters</h2>
@@ -129,9 +126,15 @@
                             NullText="All agronomists" AllowUserInput="false" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
             </div>
             <div class="filter-field">
-                <label for="sample-category">Sample category</label>
-                <DxComboBox Id="sample-category" Data="@CategoryOptions" @bind-Value="_category" @bind-Value:after="SaveFiltersAsync"
-                            NullText="All categories" AllowUserInput="false" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
+                <label for="sample-crop">Crop</label>
+                <DxTextBox InputId="sample-crop" @bind-Text="_cropSearch" @bind-Text:after="SaveFiltersAsync"
+                           NullText="Type a crop name" BindValueMode="BindValueMode.OnDelayedInput" InputDelay="300"
+                           ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
+            </div>
+            <div class="filter-field">
+                <label for="sample-report-template">Soil report template</label>
+                <DxComboBox InputId="sample-report-template" Data="@TemplateOptions" @bind-Value="_soilReportTemplate" @bind-Value:after="SaveFiltersAsync"
+                            NullText="All templates" AllowUserInput="false" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
             </div>
             <div class="filter-field">
                 <label for="sample-workflow">Workflow</label>
@@ -143,12 +146,6 @@
                 <DxComboBox Id="sample-lab" Data="@LaboratoryOptions" @bind-Value="_labId" @bind-Value:after="SaveFiltersAsync"
                             TextFieldName="@nameof(FilterOption.Name)" ValueFieldName="@nameof(FilterOption.Id)"
                             NullText="All laboratories" AllowUserInput="false" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
-            </div>
-            <div class="filter-field">
-                <label for="sample-test">Lab test</label>
-                <DxComboBox Id="sample-test" Data="@TestTypeOptions" @bind-Value="_testTypeId" @bind-Value:after="SaveFiltersAsync"
-                            TextFieldName="@nameof(FilterOption.Name)" ValueFieldName="@nameof(FilterOption.Id)"
-                            NullText="All lab tests" AllowUserInput="false" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
             </div>
         </div>
         @if (_dateValidationMessage is not null)
@@ -168,6 +165,12 @@
     }
     else
     {
+        @if (_templatesUnavailable)
+        {
+            <div class="alert alert-warning" role="status">Soil report templates could not be loaded.
+                <DxButton Text="Retry" Click="@(() => LoadSurveysAsync())" RenderStyle="ButtonRenderStyle.Secondary" SizeMode="SizeMode.Small" />
+            </div>
+        }
         <div class="result-heading">
             <div><h2>Results</h2><span>@ResultSummary</span></div>
             @if (_surveys.Count > 0)
@@ -182,7 +185,7 @@
         }
         else if (FilteredSurveys.Count == 0)
         {
-            <div class="empty-state"><strong>No surveys match the current filters.</strong><span>Clear one or more filters to see more results.</span></div>
+            <div class="empty-state"><strong>@(_templatesUnavailable && _soilReportTemplate is not null ? "Template matches are unavailable." : "No surveys match the current filters.")</strong><span>Clear one or more filters to see more results.</span></div>
         }
         else
         {
@@ -237,6 +240,9 @@
                             <CellDisplayTemplate Context="cell"><SampleMaterialBadges Survey="@((SampleSurveySummaryDto)cell.DataItem)" /></CellDisplayTemplate>
                         </DxGridDataColumn>
                         <DxGridDataColumn FieldName="@nameof(SampleSurveySummaryDto.CropNames)" Caption="Crop" Width="165px" MinWidth="165" />
+                        <DxGridDataColumn Caption="Soil report template" Width="175px" MinWidth="175" AllowSort="false">
+                            <CellDisplayTemplate Context="cell">@TemplateLabel(((SampleSurveySummaryDto)cell.DataItem).SurveyId)</CellDisplayTemplate>
+                        </DxGridDataColumn>
                         <DxGridDataColumn FieldName="@nameof(SampleSurveySummaryDto.AgronomistName)" Caption="Agronomist" Width="170px" MinWidth="170" />
                         <DxGridDataColumn FieldName="@nameof(SampleSurveySummaryDto.TotalSampleCount)" Caption="Samples" Width="80px" MinWidth="80">
                             <CellDisplayTemplate Context="cell">@SampleCount((SampleSurveySummaryDto)cell.DataItem)</CellDisplayTemplate>
@@ -280,6 +286,7 @@
                         <dl>
                             <div><dt>Sample type</dt><dd><SampleMaterialBadges Survey="survey" /></dd></div>
                             <div><dt>Crop</dt><dd>@survey.CropNames</dd></div>
+                            <div><dt>Soil report template</dt><dd>@TemplateLabel(survey.SurveyId)</dd></div>
                             <div><dt>Agronomist</dt><dd>@survey.AgronomistName</dd></div>
                             <div><dt>Chemistry</dt><dd>@LaneMobileContent(survey, SampleSurveyCategory.Nutrition)</dd></div>
                         </dl>
@@ -326,7 +333,6 @@
 
     private int _importGuideRequest;
     private const string FilterCookieName = "metagrow.samples.filters";
-    private static readonly string[] CategoryOptions = [SampleSurveyFilter.MetagenCategory, SampleSurveyFilter.ChemistryCategory];
     private readonly DateTime _today = DateTime.Today;
     private IGrid? _grid;
     private DateTime? _startDate;
@@ -342,10 +348,12 @@
     private (DateTime Start, DateTime End)? _loadedDateRange;
     private string? _propertySearch;
     private int? _agronomistId;
-    private string? _category;
+    private string? _cropSearch;
     private string? _workflow;
     private int? _labId;
-    private int? _testTypeId;
+    private string? _soilReportTemplate;
+    private Dictionary<int, string> _templateNames = [];
+    private bool _templatesUnavailable;
     private bool _loading = true;
     private bool _canMoveStatuses;
     private bool _isDeletionReviewer;
@@ -366,9 +374,11 @@
     private sealed record LaneAction(SampleSurveyWorkflowAction Action, string Label);
     private IReadOnlyList<FilterOption> AgronomistOptions => _surveys.GroupBy(item => new { item.AgronomistId, item.AgronomistName }).Select(group => new FilterOption(group.Key.AgronomistId, group.Key.AgronomistName)).OrderBy(item => item.Name).ToList();
     private IReadOnlyList<FilterOption> LaboratoryOptions => _surveys.SelectMany(item => item.Laboratories).GroupBy(item => item.Id).Select(group => new FilterOption(group.Key, group.First().Name)).OrderBy(item => item.Name).ToList();
-    private IReadOnlyList<FilterOption> TestTypeOptions => _surveys.SelectMany(item => item.TestTypes).GroupBy(item => item.Id).Select(group => new FilterOption(group.Key, group.First().Name)).OrderBy(item => item.Name).ToList();
+    // Retain the saved selection even if the new date range has no reports using it.
+    private IReadOnlyList<string> TemplateOptions => _templateNames.Values.Append(_soilReportTemplate).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+    private string TemplateLabel(int surveyId) => _templatesUnavailable ? "Unavailable" : _templateNames.GetValueOrDefault(surveyId, "—");
     private IReadOnlyList<string> WorkflowOptions => _surveys.SelectMany(item => new[] { item.MetagenWorkflowName, item.NutritionWorkflowName }).Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item!).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(item => item).ToList();
-    private IReadOnlyList<SampleSurveySummaryDto> FilteredSurveys => SampleSurveyFilter.Apply(_surveys, _propertySearch, _agronomistId, _category, _workflow, _labId, _testTypeId).Where(survey => RequestedPropertyId is null || survey.PropertyId == RequestedPropertyId).ToList();
+    private IReadOnlyList<SampleSurveySummaryDto> FilteredSurveys => SampleSurveyFilter.Apply(_surveys, _propertySearch, _agronomistId, _cropSearch, _workflow, _labId, _soilReportTemplate, _templateNames).Where(survey => RequestedPropertyId is null || survey.PropertyId == RequestedPropertyId).ToList();
     private string ResultSummary => FilteredSurveys.Count == _surveys.Count ? $"{_surveys.Count} survey{(_surveys.Count == 1 ? string.Empty : "s")}" : $"{FilteredSurveys.Count} of {_surveys.Count} surveys";
     // The current date owns the warning: an old text buffer must not override a newer calendar selection.
     private bool EndDateIsPast => (_endDateInput is null || ParseSearchDate(_endDateInput, null).HasValue)
@@ -447,8 +457,8 @@
         _endDate = _appliedEndDate = _today;
         _propertySearch = RequestedPropertyId.HasValue ? null : RequestedProperty?.Trim();
         _agronomistId = null;
-        _category = _workflow = null;
-        _labId = _testTypeId = null;
+        _cropSearch = _workflow = _soilReportTemplate = null;
+        _labId = null;
     }
 
     private async Task LoadSurveysAsync(CancellationToken cancellationToken = default)
@@ -469,16 +479,30 @@
                 var surveys = await TgsApi.GetSampleSurveySummaries(startDate, endDate);
                 if (_disposed || cancellationToken.IsCancellationRequested || dateSearchVersion != _dateSearchVersion ||
                     startDate != _appliedStartDate.Date || endDate != _appliedEndDate.Date) return;
-                _surveys = (surveys ?? [])
-                    .Where(SampleSurveyFilter.IsVisibleOnFinder)
-                    .ToList();
+                var visible = (surveys ?? []).Where(SampleSurveyFilter.IsVisibleOnFinder).ToList();
+                Dictionary<int, string> templates = [];
+                var unavailable = false;
+                try
+                {
+                    if (visible.Count > 0) templates = await _soilReports.SurveyTemplates(visible.Select(s => s.SurveyId), cancellationToken);
+                }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested && ex is HttpRequestException or InvalidOperationException or OperationCanceledException or JsonException)
+                {
+                    // Keep the finder usable when report metadata is temporarily unavailable.
+                    unavailable = true;
+                }
+                if (_disposed || cancellationToken.IsCancellationRequested || dateSearchVersion != _dateSearchVersion ||
+                    startDate != _appliedStartDate.Date || endDate != _appliedEndDate.Date) return;
+                _surveys = visible;
+                _templateNames = templates;
+                _templatesUnavailable = unavailable;
                 _errorMessage = surveys is null ? TgsApi.ErrorMessage ?? "The Sample surveys could not be loaded from the TGS API." : null;
                 // A saved property/status filter must not hide the survey explicitly requested by the back button.
                 if (_highlightedSurveyId is { } requested && _revealedSurveyId != requested
                     && _surveys.Any(survey => survey.SurveyId == requested) && !FilteredSurveys.Any(survey => survey.SurveyId == requested))
                 {
-                    _propertySearch = _category = _workflow = null;
-                    _agronomistId = _labId = _testTypeId = null;
+                    _propertySearch = _cropSearch = _workflow = _soilReportTemplate = null;
+                    _agronomistId = _labId = null;
                     await PersistFiltersAsync();
                 }
                 if (surveys is not null) _loadedDateRange = (startDate, endDate);
@@ -735,7 +759,7 @@
     private async Task PersistFiltersAsync()
     {
         // Return links can widen dates or clear a hiding filter. Save the visible state without dismissing arrival highlighting.
-        var filters = new SampleSurveyFilterPreferences(_appliedStartDate.Date, _appliedEndDate.Date, _propertySearch, _agronomistId, _category, _workflow, _labId, _testTypeId);
+        var filters = new SampleSurveyFilterPreferences(_appliedStartDate.Date, _appliedEndDate.Date, _propertySearch, _agronomistId, _cropSearch, _workflow, _labId, _soilReportTemplate);
         await JS.InvokeVoidAsync("metaGrowFilterPreferences.set", FilterCookieName, JsonSerializer.Serialize(filters));
     }
     private void ApplyFilters(SampleSurveyFilterPreferences filters)
@@ -743,7 +767,14 @@
         _dateSearchCancellation?.Cancel();
         _dateSearchVersion++;
         _startDateInput = _endDateInput = _dateValidationMessage = null;
-        _startDate = _appliedStartDate = filters.StartDate.Date; _endDate = _appliedEndDate = filters.EndDate.Date; _propertySearch = filters.PropertySearch; _agronomistId = filters.AgronomistId; _category = string.Equals(filters.Category, SampleSurveyFilter.NutritionCategory, StringComparison.OrdinalIgnoreCase) ? SampleSurveyFilter.ChemistryCategory : filters.Category; _workflow = filters.Workflow; _labId = filters.LabId; _testTypeId = filters.TestTypeId;
+        _startDate = _appliedStartDate = filters.StartDate.Date;
+        _endDate = _appliedEndDate = filters.EndDate.Date;
+        _propertySearch = filters.PropertySearch;
+        _agronomistId = filters.AgronomistId;
+        _cropSearch = filters.CropSearch;
+        _workflow = filters.Workflow;
+        _labId = filters.LabId;
+        _soilReportTemplate = filters.SoilReportTemplate;
     }
     private void ShowColumnChooser() => _grid?.ShowColumnChooser();
     private void FitSampleGridColumns()

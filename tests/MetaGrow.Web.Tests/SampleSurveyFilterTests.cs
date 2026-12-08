@@ -12,6 +12,7 @@ public sealed class SampleSurveyFilterTests
             SurveyId = 1,
             SurveyDate = new DateTime(2026, 8, 10),
             PropertyName = "River Farm",
+            CropNames = "Sugarcane",
             AgronomistId = 10,
             MetagenSampleCount = 2,
             MetagenWorkflowName = "At lab",
@@ -23,6 +24,7 @@ public sealed class SampleSurveyFilterTests
             SurveyId = 2,
             SurveyDate = new DateTime(2026, 8, 11),
             PropertyName = "Hill Farm",
+            CropNames = "Fallow, Sweet Corn",
             AgronomistId = 20,
             MetagenSampleCount = 1,
             NutritionSampleCount = 3,
@@ -34,12 +36,15 @@ public sealed class SampleSurveyFilterTests
     ];
 
     [Fact]
-    public void Apply_FiltersOneSurveyRowByCategoryWorkflowLabAndTest()
+    public void Apply_FiltersOneSurveyRowByCropWorkflowLabAndExactTemplate()
     {
-        Assert.Equal([2], SampleSurveyFilter.Apply(Surveys, null, null, "Chemistry", null, null, null).Select(item => item.SurveyId));
-        Assert.Equal([2], SampleSurveyFilter.Apply(Surveys, null, null, "Nutrition", null, null, null).Select(item => item.SurveyId));
-        Assert.Equal([1], SampleSurveyFilter.Apply(Surveys, "river", 10, null, "At lab", 6, 101).Select(item => item.SurveyId));
-        Assert.Empty(SampleSurveyFilter.Apply(Surveys, null, null, null, null, 2, 101));
+        Assert.Equal([2], SampleSurveyFilter.Apply(Surveys, null, null, "  CoR  ", null, null, null).Select(item => item.SurveyId));
+        Assert.Empty(SampleSurveyFilter.Apply(Surveys, "river", null, "corn", null, null, null));
+        var names = new Dictionary<int, string> { [1] = "Horticulture", [2] = "Intensive Horticulture" };
+        Assert.Equal([1], SampleSurveyFilter.Apply(Surveys, "river", 10, "cane", "At lab", 6, "Horticulture", names).Select(item => item.SurveyId));
+        Assert.Equal([2], SampleSurveyFilter.Apply(Surveys, null, null, null, null, null, "Intensive Horticulture", names).Select(item => item.SurveyId));
+        Assert.Equal([1], SampleSurveyFilter.Apply(Surveys, null, null, null, null, null, "Horticulture", names).Select(item => item.SurveyId));
+        Assert.Empty(SampleSurveyFilter.Apply(Surveys, null, null, null, null, 2, "Horticulture", names));
     }
 
     [Fact]
@@ -57,6 +62,16 @@ public sealed class SampleSurveyFilterTests
         var survey = new SampleSurveySummaryDto { HasImportedLabData = hasImportedLabData };
 
         Assert.Equal(expected, SampleSurveyFilter.CanImportLabData(survey));
+    }
+
+    [Fact]
+    public void Old_category_cookie_keeps_the_property_and_leaves_the_crop_blank()
+    {
+        var preferences = System.Text.Json.JsonSerializer.Deserialize<SampleSurveyFilterPreferences>(
+            """{"StartDate":"2026-09-01","EndDate":"2026-12-01","PropertySearch":"River","Category":"Chemistry"}""")!;
+        Assert.True(preferences.HasValidDateRange);
+        Assert.Equal("River", preferences.PropertySearch);
+        Assert.Null(preferences.CropSearch);
     }
 
     [Fact]

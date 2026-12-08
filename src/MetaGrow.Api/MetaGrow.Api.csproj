@@ -25,6 +25,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Ship the starter directions inside the API as well as in the normal publish folder. -->
+    <EmbeddedResource Include="ProductReferences/agronomist-directions.json" LogicalName="MetaGrow.ProductReferences.agronomist-directions.json" />
     <!-- Publish only the compact runtime library; source archives and replacement files stay local and git-ignored. -->
     <Content Remove="App_Data\ProductLibrary\**" />
     <InternalsVisibleTo Include="MetaGrow.Api.Tests" />

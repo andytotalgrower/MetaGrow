@@ -24,6 +24,20 @@ public sealed class SoilReportSectionPreferencesTests
     }
 
     [Fact]
+    public void Existing_custom_preferences_keep_biological_products_with_balancing_until_changed()
+    {
+        var saved = System.Text.Json.JsonSerializer.Deserialize<SoilReportSectionPreference>(
+            """{"OrderVersion":1,"SectionOrder":[0,9,5,1],"HiddenSections":[5]}""")!;
+        Assert.Equal([SoilReportSection.Cover, SoilReportSection.Notes, SoilReportSection.BalanceRecommendations,
+            SoilReportSection.BiologicalProducts, SoilReportSection.Summary], saved.SectionOrder);
+        Assert.False(saved.Includes(SoilReportSection.BiologicalProducts));
+        saved.SetIncluded(SoilReportSection.BiologicalProducts, true);
+        var restored = System.Text.Json.JsonSerializer.Deserialize<SoilReportSectionPreference>(System.Text.Json.JsonSerializer.Serialize(saved))!;
+        Assert.True(restored.Includes(SoilReportSection.BiologicalProducts));
+        Assert.False(restored.Includes(SoilReportSection.BalanceRecommendations));
+    }
+
+    [Fact]
     public async Task Personal_template_preferences_round_trip_without_affecting_other_users_or_templates()
     {
         // Exercise real Identity storage in isolation; never connect these tests to an application database.
@@ -75,7 +89,8 @@ public sealed class SoilReportSectionPreferencesTests
         // Personal overrides win; accounts without an override follow the manager's saved defaults.
         var defaults = new SoilReportSectionDefaults();
         defaults.Preference.SetIncluded(SoilReportSection.Summary, false);
-        for (var move = 0; move < 6; move++) defaults.Preference.Move(SoilReportSection.SugarInputs, -1);
+        var sugarIndex = defaults.Preference.SectionOrder.IndexOf(SoilReportSection.SugarInputs);
+        for (var move = 1; move < sugarIndex; move++) defaults.Preference.Move(SoilReportSection.SugarInputs, -1);
         Assert.IsType<NoContentResult>(await controller.SaveDefaults(20, defaults));
         database.ChangeTracker.Clear();
         Assert.True((await store.GetAsync("one", 20)).Includes(SoilReportSection.Summary));

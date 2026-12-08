@@ -41,6 +41,13 @@
 .sync-facts dd { margin: 0; }
 .sync-warning, .delivery-note { background: var(--mg-warning-surface); color: var(--mg-warning-text); border-radius: .5rem; padding: .65rem .8rem; font-size: .88rem; }
 .sync-warning { display: flex; gap: .65rem; align-items: baseline; }
+/* Show background work inline so the last published edition stays available to search. */
+.sync-progress { display: flex; align-items: center; gap: 1rem; margin: 0 0 1rem; padding: 1rem 1.25rem; border: 1px solid var(--mg-border); border-inline-start: 3px solid var(--mg-link); border-radius: .65rem; background: var(--mg-info-surface); }
+.sync-indicator { flex: none; padding: .4rem; --dxbl-wait-indicator-size: 2.25rem; --dxbl-wait-indicator-color: var(--mg-link); }
+.sync-progress p { margin: .15rem 0; }
+.sync-progress progress { display: block; width: min(18rem, 100%); height: .55rem; margin: .5rem 0 .15rem; accent-color: var(--mg-link); }
+.sync-count { font-size: .82rem; color: var(--mg-muted); }
+.sync-success { margin: 0 0 .7rem; color: var(--mg-success-text); font-size: .9rem; font-weight: 600; }
 summary { cursor: pointer; }
 .catalogue summary { padding: .85rem 0; }
 .catalogue:not([open]) { padding-bottom: 0; }

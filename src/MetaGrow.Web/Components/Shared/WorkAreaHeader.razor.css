@@ -1,0 +1,16 @@
+/* Match the dashboard band and allow header actions to wrap below the copy on narrow screens. */
+.work-area-header {
+    align-items: center;
+    box-sizing: border-box;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    justify-content: space-between;
+    min-width: 0;
+    width: 100%;
+}
+.heading-copy { flex: 1 1 28rem; min-width: 0; }
+.mg-eyebrow { color: var(--mg-link); font-size: .75rem; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+h1 { font-size: 2rem; margin: .4rem 0; }
+p { color: #c9c9c9; margin: 0 0 1.25rem; }
+.mg-keyline { border: 0; border-top: 2px solid var(--mg-red, #d1242b); margin: 0; width: 5rem; }

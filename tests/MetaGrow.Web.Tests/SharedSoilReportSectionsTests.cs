@@ -30,6 +30,9 @@ public sealed class SharedSoilReportSectionsTests
             Notes = [new() { RuleId = "manual", Title = "Application guidance", Text = "Presentation parity note", LabSoilIds = [1] }] };
         var sections = new SoilReportSectionPreference { ShowPlannedEffect = showPlannedEffect, HiddenSections = [SoilReportSection.StatusOverview, SoilReportSection.History],
             SectionOrder = [SoilReportSection.Cover, SoilReportSection.Notes, SoilReportSection.Summary] };
+        // The biological section has its own switch even while the balancing table is visible.
+        document.BiologicalProducts = [new(Guid.NewGuid(), "Setbest", "Apple", "Flowering", [1], "Reviewed product", null, true)];
+        sections.SetIncluded(SoilReportSection.BiologicalProducts, !showPlannedEffect);
         var collection = new ServiceCollection().AddLogging(); collection.AddDevExpressBlazor();
         collection.AddSingleton<NavigationManager, TestNavigation>(); collection.AddSingleton<IJSRuntime, NoJavaScript>();
         collection.AddSingleton(new ReportShareApiClient(null!, null!, null!, NullLogger<ReportShareApiClient>.Instance));
@@ -55,6 +58,7 @@ public sealed class SharedSoilReportSectionsTests
         // Both the online report and its print copy retain the balancing table when the projection is hidden.
         Assert.Equal(2, Regex.Matches(shared, "class=\"block-amounts balancing-table\"").Count);
         Assert.Equal(showPlannedEffect ? 2 : 0, Regex.Matches(shared, "class=\"planned-effects\"").Count);
+        Assert.Equal(showPlannedEffect ? 0 : 2, Regex.Matches(shared, ">Biological Products</h2>").Count);
     }
 
     private sealed class SharedPageActivator(SoilReportDocument _document, SoilReportSectionPreference _sections) : IComponentActivator

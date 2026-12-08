@@ -4,11 +4,6 @@ namespace MetaGrow.Shared;
 
 public static class SampleSurveyFilter
 {
-    public const string MetagenCategory = "Metagen";
-    public const string ChemistryCategory = "Chemistry";
-    // Accepted when restoring a filter cookie saved before the display-name change.
-    public const string NutritionCategory = "Nutrition";
-
     /// <summary>
     /// The MetaGrow finder is for surveys sent to external laboratories. A mixed
     /// survey remains visible because its non-Metagen samples still need this workflow.
@@ -24,10 +19,11 @@ public static class SampleSurveyFilter
         IEnumerable<SampleSurveySummaryDto> surveys,
         string? propertySearch,
         int? agronomistId,
-        string? category,
+        string? cropSearch,
         string? workflow,
         int? labId,
-        int? testTypeId)
+        string? soilReportTemplate,
+        IReadOnlyDictionary<int, string>? templateNames = null)
     {
         ArgumentNullException.ThrowIfNull(surveys);
         var query = surveys;
@@ -42,11 +38,12 @@ public static class SampleSurveyFilter
         if (agronomistId.HasValue)
             query = query.Where(survey => survey.AgronomistId == agronomistId.Value);
 
-        if (string.Equals(category, MetagenCategory, StringComparison.OrdinalIgnoreCase))
-            query = query.Where(survey => survey.HasMetagenSamples);
-        else if (string.Equals(category, ChemistryCategory, StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(category, NutritionCategory, StringComparison.OrdinalIgnoreCase))
-            query = query.Where(survey => survey.HasNutritionSamples);
+        if (!string.IsNullOrWhiteSpace(cropSearch))
+        {
+            // CropNames contains all crops on the survey, including mixed-crop blocks.
+            var search = cropSearch.Trim();
+            query = query.Where(survey => survey.CropNames?.Contains(search, StringComparison.OrdinalIgnoreCase) == true);
+        }
 
         if (!string.IsNullOrWhiteSpace(workflow))
         {
@@ -58,8 +55,10 @@ public static class SampleSurveyFilter
         if (labId.HasValue)
             query = query.Where(survey => survey.Laboratories.Any(item => item.Id == labId.Value));
 
-        if (testTypeId.HasValue)
-            query = query.Where(survey => survey.TestTypes.Any(item => item.Id == testTypeId.Value));
+        // Exact names keep Horticulture separate from Intensive Horticulture.
+        if (!string.IsNullOrWhiteSpace(soilReportTemplate))
+            query = query.Where(survey => string.Equals(templateNames?.GetValueOrDefault(survey.SurveyId),
+                soilReportTemplate, StringComparison.OrdinalIgnoreCase));
 
         return query
             .OrderByDescending(RequiresAction)

@@ -3,6 +3,8 @@ using ApiModels;
 using System.Text.Json;
 using MetaGrow.Shared;
 using MetaGrow.Web.Components.Pages;
+using MetaGrow.Web.Services;
+using Microsoft.AspNetCore.Components.Authorization;
 using Metagen.Shared.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
@@ -112,6 +114,7 @@ public sealed class SampleSurveyDateSearchTests
             Assert.Equal("Other farm", Get(page, "_propertySearch"));
             var visible = (IReadOnlyList<SampleSurveySummaryDto>)typeof(Samples).GetProperty("FilteredSurveys", Hidden)!.GetValue(page)!;
             Assert.Equal(7000, Assert.Single(visible).SurveyId);
+            Assert.Equal(true, Get(page, "_templatesUnavailable"));
         }
     }
 
@@ -149,10 +152,10 @@ public sealed class SampleSurveyDateSearchTests
             Set(page, "_endDateInput", "16/09/2025");
             Set(page, "_propertySearch", "Reinaudo");
             Set(page, "_agronomistId", 12);
-            Set(page, "_category", "Chemistry");
+            Set(page, "_cropSearch", "Banana");
             Set(page, "_workflow", "At lab");
             Set(page, "_labId", 3);
-            Set(page, "_testTypeId", 44);
+            Set(page, "_soilReportTemplate", "Horticulture");
             var expected = SampleSurveyFilterPreferences.CreateDefault(DateTime.Today);
             await Call(page, "ClearResultFiltersAsync");
             var cookies = (NoopJs)typeof(Samples).GetProperty("JS", Hidden)!.GetValue(page)!;
@@ -192,6 +195,7 @@ public sealed class SampleSurveyDateSearchTests
         var page = new Samples();
         var api = DispatchProxy.Create<ITgsApiService, SearchApi>();
         typeof(Samples).GetProperty("TgsApi", Hidden)!.SetValue(page, api);
+        typeof(Samples).GetProperty("_soilReports", Hidden)!.SetValue(page, new SoilReportApiClient(null!, new UnavailableReportIdentity(), null!));
         typeof(Samples).GetProperty("JS", Hidden)!.SetValue(page, new NoopJs());
         Set(page, "_startDate", new DateTime(2026, 7, 7));
         Set(page, "_endDate", new DateTime(2026, 10, 7));
@@ -215,6 +219,12 @@ public sealed class SampleSurveyDateSearchTests
             Started.TrySetResult();
             return Response?.Task ?? Task.FromResult<List<SampleSurveySummaryDto>?>([]);
         }
+    }
+
+    // A temporary report lookup failure must leave the finder, property search and return navigation usable.
+    private sealed class UnavailableReportIdentity : AuthenticationStateProvider
+    {
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() => throw new InvalidOperationException("Session unavailable");
     }
 
     private sealed class NoopJs : IJSRuntime

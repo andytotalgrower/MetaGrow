@@ -5,6 +5,7 @@
 @attribute [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist)]
 @inject ProductLibraryApiClient _api
 @inject IToastNotificationService _toasts
+@implements IDisposable
 <PageTitle>Product reference library | MetaGrow</PageTitle>
 <DxToastProvider Name="ProductLibraryMessages" StickToViewport="true" />
 <div class="library-page">
@@ -19,11 +20,28 @@
                    aria-label="Search by crop, product or guide text" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
         <DxButton Text="Search" IconCssClass="oi oi-magnifying-glass" SubmitFormOnClick="true" Enabled="@(!_busy)" />
     </form>
-    @if (_busy) { <AppLoadingPanel Text="Loading product references…" /> }
-    @if (_status?.Problem is { } problem)
+    @if (_busy && !_requestingSync) { <AppLoadingPanel Text="Loading product references…" /> }
+    @if (_requestingSync || SyncActive)
+    {
+        var progress = _status?.Progress;
+        @* Keep the last published library usable beneath the live sync status. *@
+        <section class="sync-progress" role="status" aria-live="polite" aria-atomic="true">
+            <span class="sync-indicator" aria-hidden="true"><DxWaitIndicator Visible="true" /></span>
+            <div><strong>@(progress is null ? "Requesting library sync" : progress.IsQueued ? "Library sync queued" : "Library sync in progress")</strong>
+                <p>@(progress?.Message ?? "Sending your request…")</p>
+                @if (progress is { Total: > 0 })
+                {
+                    <progress value="@progress.Processed" max="@progress.Total" aria-label="Crop guides processed"></progress>
+                    <span class="sync-count">@progress.Processed of @progress.Total guides processed</span>
+                }
+            </div>
+        </section>
+    }
+    else if (_status?.Problem is { } problem)
     {
         <p class="sync-warning" role="alert"><span class="oi oi-warning" aria-hidden="true"></span><span>@problem Last attempted @When(_status.LastAttemptUtc).</span></p>
     }
+    @if (_statusUnavailable) { <p class="sync-warning" role="status">Live sync status is temporarily unavailable. Reconnecting…</p> }
     <div class="library-workspace">
         @if (_results is { } results)
         {
@@ -34,7 +52,7 @@
                 </div>
                 @if (results.Matches.Count == 0)
                 {
-                    <p class="empty-result">@(IsSearch ? $"No guide pages match “{_appliedQuery}”." : "No crop guides are available yet.")</p>
+                    <p class="empty-result">@(SyncActive && results.Edition is null ? "Crop guides will appear here when the first sync finishes." : IsSearch ? $"No guide pages match “{_appliedQuery}”." : "No crop guides are available yet.")</p>
                 }
                 else
                 {
@@ -100,6 +118,8 @@
             {
                 <section class="panel sync" aria-labelledby="sync-heading">
                     <div class="section-heading"><h2 id="sync-heading">Library sync</h2></div>
+                    @if (!_requestingSync && !SyncActive && status.Problem is null && status.LastGoodUtc.HasValue)
+                    { <p class="sync-success" role="status"><span class="oi oi-check" aria-hidden="true"></span> Sync complete</p> }
                     <dl class="sync-facts">
                         <dt>Source</dt><dd>@status.Source</dd>
                         <dt>Last good copy</dt><dd>@When(status.LastGoodUtc)</dd>
@@ -110,15 +130,15 @@
                         <details class="sync-controls">
                             <summary>Manage sync</summary>
                             <div class="sync-actions">
-                                <DxButton Text="Sync now" IconCssClass="oi oi-reload" Click="@(() => Queue(new()))" Enabled="@(!_busy)" RenderStyle="ButtonRenderStyle.Secondary" />
+                                <DxButton Text="@(status.Progress is { IsQueued: true } ? "Sync queued" : SyncActive ? "Sync in progress" : "Sync now")" IconCssClass="oi oi-reload" Click="@(() => Queue(new()))" Enabled="@(!_busy && !SyncActive)" RenderStyle="ButtonRenderStyle.Secondary" />
                                 <label for="library-folder">Replacement SharePoint folder</label>
                                 <DxTextBox InputId="library-folder" @bind-Text="_folderUrl" BindValueMode="BindValueMode.OnInput" NullText="Paste the folder link" />
-                                <DxButton Text="Reconnect folder" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && !string.IsNullOrWhiteSpace(_folderUrl))" Click="@(() => Queue(new(FolderUrl: _folderUrl)))" />
+                                <DxButton Text="Reconnect folder" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && !SyncActive && !string.IsNullOrWhiteSpace(_folderUrl))" Click="@(() => Queue(new(FolderUrl: _folderUrl)))" />
                                 @if (status.PendingInventory != null)
                                 {
                                     <p>These guides would be removed from the current edition.</p>
                                     <ul>@foreach (var name in status.MissingGuides) { <li>@name</li> }</ul>
-                                    <DxButton Text="Approve listed removals and sync" Enabled="@(!_busy)" Click="@(() => Queue(new(status.PendingInventory)))" />
+                                    <DxButton Text="Approve listed removals and sync" Enabled="@(!_busy && !SyncActive)" Click="@(() => Queue(new(status.PendingInventory)))" />
                                 }
                             </div>
                         </details>
@@ -152,7 +172,13 @@
     private ProductLibraryResults? _results;
     private string _query = "", _appliedQuery = "", _folderUrl = "";
     private bool _busy;
+    private bool _requestingSync;
     private bool _editing;
+    private bool SyncActive => _status?.Progress is not null;
+    private readonly PeriodicTimer _statusTimer = new(TimeSpan.FromSeconds(30));
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _statusUnavailable;
+    private long _requestVersion;
     private ProductDirection? _original;
     private string? _editEdition, _editorError;
     private string _product = "", _crop = "", _timing = "", _instruction = "", _source = "";
@@ -167,9 +193,61 @@
     private Task Load() => Run(() => Reload(_query?.Trim() ?? ""));
     private async Task Reload(string submitted)
     {
-        _status = await _api.Status();
+        SetStatus(await _api.Status());
         _results = await _api.Search(submitted);
         _appliedQuery = submitted;
+    }
+    protected override void OnAfterRender(bool firstRender)
+    {
+        // Start only on an interactive page. A second viewer also sees a scheduled or already-running scan.
+        if (firstRender) _ = WatchSync(_lifetime.Token);
+    }
+    private void SetStatus(ProductLibraryStatus status)
+    {
+        if (_lifetime.IsCancellationRequested) return;
+        var completed = SyncActive && status.Progress is null && status.LastGoodUtc.HasValue && status.Problem is null;
+        _status = status;
+        _statusUnavailable = false;
+        var interval = TimeSpan.FromSeconds(SyncActive ? 3 : 30);
+        if (_statusTimer.Period != interval) _statusTimer.Period = interval;
+        if (completed) Toast("Sync complete", $"{CountLabel(status.Guides, "guide")} and {CountLabel(status.Products, "product")} in the library.", ToastRenderStyle.Success);
+    }
+    private async Task WatchSync(CancellationToken token)
+    {
+        try
+        {
+            while (await _statusTimer.WaitForNextTickAsync(token))
+            {
+                if (_busy) continue;
+                var version = _requestVersion;
+                try
+                {
+                    var status = await _api.Status(token);
+                    // A newer foreground search or save takes precedence over an older poll.
+                    if (version != _requestVersion || token.IsCancellationRequested) continue;
+                    if (_results is null || _results.Edition != status.Edition)
+                    {
+                        var results = await _api.Search(_appliedQuery, token);
+                        if (version != _requestVersion || token.IsCancellationRequested) continue;
+                        _results = results;
+                    }
+                    SetStatus(status);
+                }
+                catch (Exception ex) when (!token.IsCancellationRequested && ex is HttpRequestException or InvalidOperationException or OperationCanceledException)
+                {
+                    // Keep the prior results and retry without producing a toast on every poll.
+                    if (version == _requestVersion) _statusUnavailable = true;
+                }
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _statusTimer.Dispose();
+        _lifetime.Dispose();
     }
     private void EditDirection(ProductDirection? row)
     {
@@ -191,14 +269,20 @@
     });
     private Task Queue(ProductLibrarySyncRequest request) => Run(async () =>
     {
-        await _api.Queue(request);
-        _folderUrl = "";
-        _status = await _api.Status();
-        Toast("Sync queued", "Refresh after the next minute to see the result.", ToastRenderStyle.Success);
+        _requestingSync = true;
+        try
+        {
+            await _api.Queue(request);
+            _folderUrl = "";
+            // The API has accepted the request. Let the live monitor follow it even if the next status read fails.
+            if (_status is { Progress: null } previous) SetStatus(previous with { Progress = ProductLibrarySyncProgress.Queued });
+        }
+        finally { _requestingSync = false; }
     });
     private async Task Run(Func<Task> action)
     {
         if (_busy) return;
+        _requestVersion++;
         _busy = true;
         try { await action(); }
         catch (InvalidOperationException ex) { Toast("Library request failed", ex.Message, ToastRenderStyle.Danger); }

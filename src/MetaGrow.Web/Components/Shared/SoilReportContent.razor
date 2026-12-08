@@ -241,7 +241,7 @@
         }
     }
     @* Render once after all balancing pages; shared and printed reports contain only accepted block-specific advice. *@
-    @if (reportSection == SoilReportSection.BalanceRecommendations && Document.Options.IncludeSoil && Show(SoilReportSection.BalanceRecommendations) &&
+    @if (reportSection == SoilReportSection.BiologicalProducts && Document.Options.IncludeSoil && Show(SoilReportSection.BiologicalProducts) &&
         (ShowBiologicalEditor || Document.BiologicalProducts.Any(p => p.Accepted)))
     {
         <section class="soil-sheet biological-products">

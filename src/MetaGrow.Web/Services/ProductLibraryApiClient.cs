@@ -8,15 +8,15 @@ namespace MetaGrow.Web.Services;
 /// <summary>Keep library access on the signed-in staff member's API token, including links to archived guides.</summary>
 public sealed class ProductLibraryApiClient(IHttpClientFactory _clients, AuthenticationStateProvider _auth, ApiTokenService _tokens)
 {
-    public async Task<ProductLibraryStatus> Status() =>
-        await Read<ProductLibraryStatus>("status");
-    public async Task<ProductLibraryResults> Search(string query) =>
-        await Read<ProductLibraryResults>("search?q=" + Uri.EscapeDataString(query));
+    public async Task<ProductLibraryStatus> Status(CancellationToken cancellationToken = default) =>
+        await Read<ProductLibraryStatus>("status", cancellationToken);
+    public async Task<ProductLibraryResults> Search(string query, CancellationToken cancellationToken = default) =>
+        await Read<ProductLibraryResults>("search?q=" + Uri.EscapeDataString(query), cancellationToken);
 
-    private async Task<T> Read<T>(string path)
+    private async Task<T> Read<T>(string path, CancellationToken cancellationToken)
     {
-        using var response = await Send(HttpMethod.Get, path);
-        return await response.Content.ReadFromJsonAsync<T>() ?? throw new InvalidOperationException("No library data was returned.");
+        using var response = await Send(HttpMethod.Get, path, cancellationToken: cancellationToken);
+        return await response.Content.ReadFromJsonAsync<T>(cancellationToken) ?? throw new InvalidOperationException("No library data was returned.");
     }
 
     public async Task Queue(ProductLibrarySyncRequest body)
@@ -29,7 +29,7 @@ public sealed class ProductLibraryApiClient(IHttpClientFactory _clients, Authent
         using var response = await Send(HttpMethod.Post, "directions", change);
     }
 
-    private async Task<HttpResponseMessage> Send(HttpMethod method, string path, object? body = null)
+    private async Task<HttpResponseMessage> Send(HttpMethod method, string path, object? body = null, CancellationToken cancellationToken = default)
     {
         var token = await _tokens.GetAccessTokenAsync((await _auth.GetAuthenticationStateAsync()).User)
             ?? throw new InvalidOperationException("Your session has expired. Please sign in again.");
@@ -37,7 +37,7 @@ public sealed class ProductLibraryApiClient(IHttpClientFactory _clients, Authent
         using var request = new HttpRequestMessage(method, "product-references/" + path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         if (body != null) request.Content = JsonContent.Create(body);
-        var response = await client.SendAsync(request);
+        var response = await client.SendAsync(request, cancellationToken);
         if (response.IsSuccessStatusCode) return response;
         using (response)
         {

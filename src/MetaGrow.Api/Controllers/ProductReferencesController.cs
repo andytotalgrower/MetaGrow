@@ -19,7 +19,7 @@ public sealed class ProductReferencesController(ProductLibraryStore _store, Prod
         var edition = _store.Edition(state.Edition);
         var source = state.Connection is null && _options.LocalSourcePath.Length > 0 ? "Synced folder" : "SharePoint";
         return new(state.Edition, edition?.Guides.Count ?? 0, edition?.Products.Count ?? 0, state.LastGood, state.LastAttempt,
-            state.Problem, state.Notices.Count > 0, source, state.PendingInventory, state.MissingGuides);
+            state.Problem, state.Notices.Count > 0, source, state.PendingInventory, state.MissingGuides, state.Progress);
     }
 
     // Editions and PDF hashes make citations stable after a guide changes or disappears.
@@ -77,17 +77,24 @@ public sealed class ProductReferencesController(ProductLibraryStore _store, Prod
         {
             using var lease = _store.Lock();
             var state = _store.State();
+            // A duplicate click must not erase an inventory approval attached to an already queued run.
+            if (request.FolderUrl is null && request.AcceptedInventory is null && state.Progress is not null)
+                return Accepted();
             if (request.AcceptedInventory != null && (connection != null || request.AcceptedInventory != state.PendingInventory))
                 return Conflict("The inventory has changed. Refresh and review the missing guides.");
             state.AcceptedInventory = request.AcceptedInventory;
             if (connection != null) state.Connection = connection;
             state.NextAttempt = DateTimeOffset.MinValue;
+            state.Progress = ProductLibrarySyncProgress.Queued;
             _store.Save(state);
             return Accepted();
         }
         catch (IOException ex) when ((ex.HResult & 0xffff) is 11 or 32 or 33)
         {
-            return Conflict("A sync is running. Refresh after it finishes.");
+            // A second plain request can follow the active run. Reconnection/removal requests must still be applied explicitly.
+            if (request.FolderUrl is null && request.AcceptedInventory is null && _store.State().Progress is not null)
+                return Accepted();
+            return Conflict("The library is busy. Try again after the current operation finishes.");
         }
     }
 }

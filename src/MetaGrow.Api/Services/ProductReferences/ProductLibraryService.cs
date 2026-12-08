@@ -79,21 +79,46 @@ internal sealed class ProductLibraryService(ProductLibraryStore _store, ILibrary
         if (state.NextAttempt <= now)
         {
             state.LastAttempt = now;
+            long lastProgressWrite = 0;
+            void ReportProgress(ProductLibrarySyncProgress progress)
+            {
+                // Atomic snapshots are visible to every API instance. Coalesce rapid cache hits within the same stage.
+                if (progress.Message == state.Progress?.Message && progress.Processed < progress.Total &&
+                    System.Diagnostics.Stopwatch.GetElapsedTime(lastProgressWrite) < TimeSpan.FromSeconds(1)) return;
+                state.Progress = progress;
+                _store.Save(state);
+                lastProgressWrite = System.Diagnostics.Stopwatch.GetTimestamp();
+            }
+            var operation = "connecting to the crop guide source";
             try
             {
+                ReportProgress(new("Connecting to the crop guide source…"));
                 var (source, origin) = await _inputs.Connect(state, token);
+                operation = "loading the TgsApi product catalogue";
+                ReportProgress(new("Loading the TgsApi product catalogue…"));
                 var products = await _inputs.Catalogue(token);
+                operation = "loading the starter agronomist directions";
                 var rules = ProductLibrarySync.Directions(Path.Combine(_host.ContentRootPath, "ProductReferences", "agronomist-directions.json"));
-                await ProductLibrarySync.Publish(_store, state, source, origin, products, rules, now, token);
+                operation = source is LocalGuideSource ? "importing guides from the synced folder" : "importing SharePoint guides into local library storage";
+                await ProductLibrarySync.Publish(_store, state, source, origin, products, rules, now, token, ReportProgress);
+                state.LastGood = _clock.GetUtcNow();
                 if (state.Failures > 0) state.Notices.Add(new(true, now, now, "The crop guides and product catalogue have synchronised successfully."));
                 state.Failures = 0; state.Problem = null;
                 state.NextAttempt = NextNight(_clock.GetUtcNow(), _options.BrisbaneHour);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                // A graceful shutdown releases the lease and returns the interrupted scan to the queue.
+                state.Progress = ProductLibrarySyncProgress.Queued;
+                _store.Save(state);
+                throw;
             }
             catch (Exception ex) when (!token.IsCancellationRequested)
             {
                 // Avoid placing provider response bodies, authenticated URLs or credentials in email/status.
                 state.Problem = ex switch {
-                    DirectoryNotFoundException => "The synced crop guide folder could not be found.",
+                    DirectoryNotFoundException => $"A local directory was missing while {operation}. Check the MetaGrow.Api log for the path.",
+                    FileNotFoundException => $"A local file was missing while {operation}. Check the MetaGrow.Api log for the path.",
                     UnauthorizedAccessException => "The crop guide source or library storage denied access.",
                     HttpRequestException http => $"The source request failed ({http.StatusCode?.ToString() ?? "connection error"}).",
                     Azure.Identity.AuthenticationFailedException => "The SharePoint application could not sign in. Check its identity and site access.",
@@ -103,8 +128,13 @@ internal sealed class ProductLibraryService(ProductLibraryStore _store, ILibrary
                 state.Failures++;
                 state.NextAttempt = now.AddMinutes(state.Failures == 1 ? 2 : 30);
                 if (state.Failures == 1) state.Notices.Add(new(false, now, state.LastGood, state.Problem));
-                _logger.LogWarning("Product library scan failed. {Reason}", state.Problem);
+                // Keep host paths in the API log. Never log raw Graph exceptions or download URLs.
+                if (ex is DirectoryNotFoundException or FileNotFoundException)
+                    _logger.LogWarning("Product library scan failed while {Operation}. {FileSystemError}", operation, ex.Message);
+                else
+                    _logger.LogWarning("Product library scan failed while {Operation}. {Reason}", operation, state.Problem);
             }
+            state.Progress = null;
             _store.Save(state);
         }
         // Preserve incident ordering and retry undelivered mail even when the nightly scan is not due.

@@ -1,0 +1,17 @@
+@* Shared dashboard banner; a page can keep its primary actions alongside the heading. *@
+<header class="mg-hero work-area-header">
+    <div class="heading-copy">
+        <span class="mg-eyebrow">@Eyebrow</span>
+        <h1>@Title</h1>
+        <p>@Description</p>
+        <hr class="mg-keyline" />
+    </div>
+    @ChildContent
+</header>
+
+@code {
+    [Parameter] public string Eyebrow { get; set; } = "MetaGrow work area";
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public string Description { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

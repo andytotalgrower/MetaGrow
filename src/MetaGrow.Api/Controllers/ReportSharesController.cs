@@ -128,7 +128,8 @@ public sealed class ReportSharesController(
             soilDocument.SampleMatches = [];
             // Tissue matching reasons and confirmer identities are internal audit evidence too.
             soilDocument.Tissue.Matches = [];
-            soilDocument.BiologicalProducts = soilDocument.Options.IncludeSoil && soilSections.Includes(SoilReportSection.BalanceRecommendations)
+            // Apply the section preference to the shared payload as well as its screen and print layouts.
+            soilDocument.BiologicalProducts = soilDocument.Options.IncludeSoil && soilSections.Includes(SoilReportSection.BiologicalProducts)
                 ? soilDocument.BiologicalProducts.Where(item => item.Accepted).Select(item => item with { Evidence = null }).ToList() : [];
             // Public recipients receive reviewed advice, without internal model or generation evidence.
             soilDocument.ShowProductTableActionNote = SoilReportActionNotes.Applies(soilDocument, soilDocument.Actions);

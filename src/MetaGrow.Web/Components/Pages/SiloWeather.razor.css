@@ -1,5 +1,4 @@
 .weather-page { display: grid; gap: 1rem; min-width: 0; }
-.weather-page h1 { font-size: 1.7rem; font-weight: 700; margin: 0; }
 .weather-page p { margin: 0; }
 .weather-filters {
     align-items: end;

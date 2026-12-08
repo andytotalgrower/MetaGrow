@@ -16,6 +16,7 @@ internal sealed class LibraryState
     public DateTimeOffset? LastGood { get; set; }
     public DateTimeOffset? LastAttempt { get; set; }
     public DateTimeOffset NextAttempt { get; set; }
+    public ProductLibrarySyncProgress? Progress { get; set; }
     public int Failures { get; set; }
     public string? Problem { get; set; }
     public string? PendingInventory { get; set; }

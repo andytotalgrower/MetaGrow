@@ -23,13 +23,14 @@ public sealed class ReportSharesControllerTests
         await database.Database.EnsureCreatedAsync();
         database.Users.AddRange(new ApplicationUser { Id = "reviewer" }, new ApplicationUser { Id = "viewer" });
         var revisionId = Guid.NewGuid();
-        var documentJson = System.Text.Json.JsonSerializer.Serialize(new SoilReportDocument { Id = revisionId, SurveyId = 44 });
+        var documentJson = System.Text.Json.JsonSerializer.Serialize(new SoilReportDocument { Id = revisionId, SurveyId = 44,
+            BiologicalProducts = [new(Guid.NewGuid(), "Setbest", "Apple", "Flowering", [1], "Reviewed advice", null, true)] });
         database.SoilReportStates.Add(new() { SurveyId = 44, TemplateId = 20, CurrentRevisionId = revisionId });
         database.SoilReportRevisions.Add(new() { Id = revisionId, SurveyId = 44, Number = 1, DocumentJson = documentJson,
             SourceJson = System.Text.Json.JsonSerializer.Serialize(new SoilReportSource { Template = new() { Settings = new() { TemplateId = 20 } } }) });
         await database.SaveChangesAsync();
         var store = new SoilReportSectionPreferenceStore(database);
-        var creator = new SoilReportSectionPreference { HiddenSections = [SoilReportSection.History],
+        var creator = new SoilReportSectionPreference { HiddenSections = [SoilReportSection.History, SoilReportSection.BalanceRecommendations],
             SectionOrder = [SoilReportSection.Cover, SoilReportSection.Notes, SoilReportSection.Summary] };
         await store.SaveAsync("reviewer", 20, creator);
         await store.SaveAsync("viewer", 20, new() { HiddenSections = [SoilReportSection.Summary] });
@@ -42,9 +43,13 @@ public sealed class ReportSharesControllerTests
         var access = Assert.IsType<SharedReportAccess>(Assert.IsType<OkObjectResult>((await controller.Resolve(share.Id, new() { Token = share.Token! })).Result).Value);
         Assert.Equal(creator.HiddenSections, access.SoilSections!.HiddenSections);
         Assert.Equal(creator.OrderedSections, access.SoilSections.OrderedSections);
+        Assert.Single(access.SoilReport!.BiologicalProducts);
+        creator.SetIncluded(SoilReportSection.BiologicalProducts, false);
+        creator.SetIncluded(SoilReportSection.BalanceRecommendations, true);
         creator.SetIncluded(SoilReportSection.StatusOverview, false); await store.SaveAsync("reviewer", 20, creator);
         access = Assert.IsType<SharedReportAccess>(Assert.IsType<OkObjectResult>((await controller.Resolve(share.Id, new() { Token = share.Token! })).Result).Value);
         Assert.False(access.SoilSections!.Includes(SoilReportSection.StatusOverview));
+        Assert.Empty(access.SoilReport!.BiologicalProducts);
         Assert.Equal(documentJson, (await database.SoilReportRevisions.SingleAsync()).DocumentJson);
     }
 
