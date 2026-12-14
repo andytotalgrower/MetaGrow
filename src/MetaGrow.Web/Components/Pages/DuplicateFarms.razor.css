@@ -37,6 +37,13 @@
 .confidence.likely { background: var(--mg-warning-surface); color: var(--mg-warning-text); }
 .confidence.possible { background: var(--mg-info-surface); color: var(--mg-info-text); }
 .farm-cell { display: flex; flex-direction: column; gap: .3rem; min-width: 13rem; }
+/* Name-only results have no pair or dependency assessment. Keep each record compact on wide screens. */
+.name-match-note { color: var(--dxds-color-content-neutral-subdued-rest); font-size: .84rem; margin: .45rem 0 .85rem; }
+.farm-cell.name-match { align-items: center; flex-direction: row; flex-wrap: wrap; gap: .5rem 1rem; min-width: 0; }
+.name-match .farm-name-row { flex: 1 1 15rem; }
+/* Visually separate shared words from the evidence for the scored pair. */
+.related-farms { align-items: flex-start; background: var(--mg-info-surface); border-radius: .4rem; display: flex; flex-direction: column; gap: .35rem; margin-top: .5rem; padding: .55rem; }
+.related-farms small { color: var(--dxds-color-content-neutral-subdued-rest); font-weight: 650; }
 .farm-name-row { align-items: center; display: flex; flex-wrap: wrap; gap: .45rem; }
 .farm-meta { align-items: center; color: var(--dxds-color-content-neutral-subdued-rest); display: flex; font-size: .72rem; gap: .65rem; }
 .farm-meta a { color: var(--mg-link); font-weight: 650; }

@@ -58,20 +58,83 @@ public sealed class PageAccessTests
         Assert.Contains("14 Dec 2026 00:15:30", html);
         Assert.Contains("Banana surveys", html);
         Assert.Contains("7625", html);
+        Assert.Contains("Clear filters", html);
+        Assert.DoesNotContain(">Search<", html);
     }
+
+    [Fact]
+    public async Task Automatic_filters_coalesce_typing_reset_paging_and_wait_for_valid_dates()
+    {
+        var handler = new CaptureRequests();
+        await using var services = await CreateServices(handler);
+        using var page = CreatePage(services);
+        Set(page, "_user", "a");
+        var typing = Call(page, "TypedFilterChanged");
+        Set(page, "_user", "  alias  ");
+        await Task.WhenAll(typing, Call(page, "TypedFilterChanged"));
+        Assert.Equal(new PageAccessSearch(User: "alias"), Assert.Single(handler.Searches));
+
+        await Call(page, "Older");
+        Assert.NotNull(handler.Searches.Last().Before);
+        Set(page, "_area", "Banana surveys");
+        await Call(page, "Search");
+        Assert.Equal(new PageAccessSearch("alias", "Banana surveys"), handler.Searches.Last());
+        await Call(page, "Newer");
+        Assert.Equal(3, handler.Searches.Count);
+
+        // Complete dates work before blur. Partial dates, impossible dates and reversed ranges
+        // must not submit the previous valid value while the editor is being corrected.
+        await Call(page, "DateInput", new ChangeEventArgs { Value = "14/12/2026" }, true);
+        await Call(page, "DateChanged", true);
+        Assert.Equal(new DateOnly(2026, 12, 14), handler.Searches.Last().From);
+        foreach (var input in new[] { "15/12/202", "31/11/2026", "13/12/2026" })
+            await Call(page, "DateInput", new ChangeEventArgs { Value = input }, false);
+        Assert.Equal(4, handler.Searches.Count);
+        Set(page, "_to", new DateTime(2026, 12, 14));
+        await Call(page, "DateChanged", false);
+        Assert.Equal(new DateOnly(2026, 12, 14), handler.Searches.Last().To);
+        await Call(page, "Clear");
+        Assert.Equal(new PageAccessSearch(), handler.Searches.Last());
+    }
+
+    [Fact]
+    public async Task Superseded_requests_are_cancelled_and_leaving_the_page_stops_pending_typing()
+    {
+        var handler = new CaptureRequests { HoldNextSearch = true };
+        await using var services = await CreateServices(handler);
+        using var page = CreatePage(services);
+        var slow = Call(page, "Search");
+        await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Set(page, "_area", "Multi-crop surveys");
+        await Call(page, "Search");
+        await slow.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(handler.FirstToken.IsCancellationRequested);
+        Assert.Equal("Multi-crop surveys", handler.Searches.Last().Area);
+        Set(page, "_user", "draft");
+        var typing = Call(page, "TypedFilterChanged");
+        page.Dispose();
+        await typing;
+        Assert.Equal(2, handler.Searches.Count);
+    }
+
+    // Exercise the page's bound change callbacks with the real client and a local HTTP handler.
+    private const BindingFlags _hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+    private static UserActivity CreatePage(IServiceProvider services)
+    {
+        var page = new UserActivity();
+        typeof(UserActivity).GetProperty("_api", _hidden)!.SetValue(page, services.GetRequiredService<PageAccessApiClient>());
+        return page;
+    }
+    private static void Set(UserActivity page, string name, object value) =>
+        typeof(UserActivity).GetField(name, _hidden)!.SetValue(page, value);
+    private static Task Call(UserActivity page, string name, params object[] args) =>
+        (Task)typeof(UserActivity).GetMethod(name, _hidden)!.Invoke(page, args)!;
 
     [Fact]
     public async Task Interactive_navigation_counts_return_visits_and_skips_repaints_denied_routes_and_public_shares()
     {
         var handler = new CaptureRequests();
-        var collection = new ServiceCollection().AddLogging().AddAuthorizationCore().AddDistributedMemoryCache();
-        collection.AddDataProtection().UseEphemeralDataProtectionProvider();
-        collection.AddSingleton<AuthenticationStateProvider, Agronomist>();
-        collection.AddSingleton<IHttpClientFactory>(handler);
-        collection.AddSingleton<ServerTokenStore>().AddSingleton<AuthApiClient>().AddSingleton<ApiTokenService>()
-            .AddSingleton<PageAccessApiClient>();
-        await using var services = collection.BuildServiceProvider();
-        await services.GetRequiredService<ServerTokenStore>().SetAsync("session", new("test", DateTime.UtcNow.AddMinutes(10), "unused"));
+        await using var services = await CreateServices(handler);
         await using var renderer = new TrackerRenderer(services, services.GetRequiredService<ILoggerFactory>());
         await renderer.Dispatcher.InvokeAsync(async () =>
         {
@@ -143,14 +206,47 @@ public sealed class PageAccessTests
                 new Claim(ClaimTypes.Email, "test@example.test"), new Claim(ClaimTypes.Role, MetaGrowRoles.Agronomist)], "Test"))));
     }
 
+    // Reuse a synthetic session for both the navigation observer and the admin filter tests.
+    private static async Task<ServiceProvider> CreateServices(CaptureRequests handler)
+    {
+        var collection = new ServiceCollection().AddLogging().AddAuthorizationCore().AddDistributedMemoryCache();
+        collection.AddDataProtection().UseEphemeralDataProtectionProvider();
+        collection.AddSingleton<AuthenticationStateProvider, Agronomist>();
+        collection.AddSingleton<IHttpClientFactory>(handler);
+        collection.AddSingleton<ServerTokenStore>().AddSingleton<AuthApiClient>().AddSingleton<ApiTokenService>()
+            .AddSingleton<PageAccessApiClient>();
+        var services = collection.BuildServiceProvider();
+        await services.GetRequiredService<ServerTokenStore>().SetAsync("session", new("test", DateTime.UtcNow.AddMinutes(10), "unused"));
+        return services;
+    }
+
     private sealed class CaptureRequests : HttpMessageHandler, IHttpClientFactory
     {
         public List<PageVisit> Visits { get; } = [];
+        public List<PageAccessSearch> Searches { get; } = [];
+        public bool HoldNextSearch { get; set; }
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public CancellationToken FirstToken { get; private set; }
         public List<string> Bodies { get; } = [];
         public HttpClient CreateClient(string name) => new(this, false) { BaseAddress = new("https://metagrow.test/") };
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
+            if (request.RequestUri!.AbsolutePath == "/page-access/search")
+            {
+                Searches.Add((await request.Content.ReadFromJsonAsync<PageAccessSearch>(cancellationToken))!);
+                if (HoldNextSearch)
+                {
+                    HoldNextSearch = false;
+                    FirstToken = cancellationToken;
+                    Started.SetResult();
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                }
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new PageAccessResults([], new VisitCursor(DateTime.UtcNow, 8)))
+                };
+            }
             Visits.Add((await request.Content.ReadFromJsonAsync<PageVisit>(cancellationToken))!);
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         }

@@ -19,6 +19,54 @@ public class PropertyDuplicateDetectionTests
     }
 
     [Fact]
+    public void MorrowFarmsOnlyFormOneDuplicatePair()
+    {
+        // A shared surname is useful for searching, but it cannot establish a duplicate.
+        var farms = Properties("John Morrow", "Michael Morrow", "TW Morrow", "TW Morrow PTY LTD");
+        var pair = Assert.Single(_service.FindPotentialDuplicateProperties(farms));
+
+        Assert.Equal(PropertyDuplicateConfidence.VeryHigh, pair.Confidence);
+        Assert.Equal(0, pair.EditDistance);
+        Assert.Contains("business suffixes", pair.Explanation);
+        Assert.Equal(["TW Morrow", "TW Morrow PTY LTD"],
+            new[] { pair.First.PropertyName!, pair.Second.PropertyName! }.Order().ToArray());
+    }
+
+    [Theory]
+    [InlineData("Pty. Ltd.")]
+    [InlineData("Proprietary Limited")]
+    [InlineData("PTYLTD")]
+    [InlineData("P/L")]
+    [InlineData("P.T.Y. L.T.D.")]
+    [InlineData("and Co.")]
+    [InlineData("Company Pty Ltd")]
+    public void IgnoresTrailingBusinessNamesBeforeCheckingLength(string suffix)
+    {
+        var pair = Assert.Single(Find("Riverbend", $"River Bend {suffix}"));
+        Assert.Equal(PropertyDuplicateConfidence.VeryHigh, pair.Confidence);
+    }
+
+    [Fact]
+    public void StillChecksForTyposAfterRemovingDifferentSuffixes()
+    {
+        var pair = Assert.Single(Find("Riverbend Pty Ltd", "Riverband Co."));
+        Assert.Equal(PropertyDuplicateConfidence.Likely, pair.Confidence);
+        Assert.Equal(1, pair.EditDistance);
+    }
+
+    [Theory]
+    [InlineData("Green Valley 1 Pty Ltd", "Green Valley 2")]
+    [InlineData("Pty Ltd", "Company Limited")]
+    [InlineData("The Company Farm", "The Farm")]
+    [InlineData("Acme Pty Ltd North", "Acme North")]
+    [InlineData("Empty", "Em")]
+    public void DoesNotCreatePairsFromMissingOrDistinctBaseNames(string first, string second)
+    {
+        // Preserve numbers and meaningful words inside names. Only trailing tokens may be removed.
+        Assert.Empty(Find(first, second));
+    }
+
+    [Fact]
     public void FindsSingleCharacterTypingErrors()
     {
         var candidates = Find("Green Valley Farms", "Green Valey Farms");

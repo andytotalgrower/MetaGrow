@@ -16,11 +16,12 @@ public sealed class PageAccessApiClient(IHttpClientFactory _clients, Authenticat
         response.EnsureSuccessStatusCode();
     }
 
-    public async Task<PageAccessResults> SearchAsync(PageAccessSearch search)
+    // Stop the HTTP request and response parsing as soon as the admin changes filters.
+    public async Task<PageAccessResults> SearchAsync(PageAccessSearch search, CancellationToken cancellationToken)
     {
-        using var response = await PostAsync("page-access/search", search, CancellationToken.None);
+        using var response = await PostAsync("page-access/search", search, cancellationToken);
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<PageAccessResults>()
+        return await response.Content.ReadFromJsonAsync<PageAccessResults>(cancellationToken)
             ?? throw new InvalidOperationException("No activity results returned.");
     }
 

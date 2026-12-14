@@ -18,5 +18,6 @@
   </Folder>
   <Project Path="../ApiModels/ApiModels.csproj" />
   <Project Path="../Metagen.AccountSettings.Razor/Metagen.AccountSettings.Razor.csproj" />
+  <Project Path="../Metagen.EfShared/Metagen.EfShared.csproj" />
   <Project Path="../Metagen.Shared/Metagen.Shared.csproj" />
 </Solution>

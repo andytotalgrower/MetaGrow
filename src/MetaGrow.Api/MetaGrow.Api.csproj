@@ -3,8 +3,8 @@
   <ItemGroup>
     <Compile Include="..\ServerShared\TgsApiConnection.cs" Link="Services\TgsApiConnection.cs" />
     <!-- Extract page-level citations locally; the guide library never needs to upload a PDF to an AI provider. -->
-    <PackageReference Include="PdfPig" Version="0.1.12" />
-    <PackageReference Include="Azure.Identity" Version="1.17.1" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+    <PackageReference Include="Azure.Identity" Version="1.21.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.14" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.14" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.14" />
@@ -17,8 +17,8 @@
     </PackageReference>
     <!-- The server owns model requests; credentials never reach the Blazor client. -->
     <PackageReference Include="OpenAI" Version="2.15.0" />
-    <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
-    <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
+    <PackageReference Include="Serilog.AspNetCore" Version="11.0.1" />
+    <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
     <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.3.1" />
     <ProjectReference Include="..\MetaGrow.Shared\MetaGrow.Shared.csproj" />
     <ProjectReference Include="..\..\..\Metagen.Shared\Metagen.Shared.csproj" />

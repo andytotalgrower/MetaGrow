@@ -3,6 +3,7 @@
 @using MetaGrow.Shared.Models
 @using MetaGrow.Web.Services
 @attribute [Authorize(Roles = MetaGrowRoles.Admin)]
+@implements IDisposable
 @inject PageAccessApiClient _api
 @inject IToastNotificationService _toasts
 
@@ -12,38 +13,43 @@
     <WorkAreaHeader Eyebrow="Administration" Title="User activity"
                     Description="See when signed-in users opened pages. All dates and times are in Brisbane time.">
         <AdminBackLink />
-        <DxButton Text="Refresh" IconCssClass="oi oi-reload" Enabled="@(!_busy)" Click="Search"
+        <DxButton Text="Refresh" IconCssClass="oi oi-reload" Enabled="@(!_busy && FilterError is null)" Click="Search"
                   RenderStyle="ButtonRenderStyle.Light" RenderStyleMode="ButtonRenderStyleMode.Outline" />
     </WorkAreaHeader>
-    <form class="filters" role="search" @onsubmit="Search" @onsubmit:preventDefault>
+    <section class="filters" role="search" aria-label="Filter user activity">
         <div class="field">
             <label for="activity-user">User</label>
-            <DxTextBox InputId="activity-user" @bind-Text="_user" NullText="Email address or user ID"
-                       BindValueMode="BindValueMode.OnInput" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" Enabled="@(!_busy)" />
+            <DxTextBox InputId="activity-user" @bind-Text="_user" @bind-Text:after="TypedFilterChanged"
+                       NullText="Email address or user ID" MaxLength="450" BindValueMode="BindValueMode.OnInput"
+                       ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
         </div>
         <div class="field">
             <label for="activity-area">Area</label>
-            <DxComboBox InputId="activity-area" Data="_areas" @bind-Value="_area" NullText="All areas" AllowUserInput="false"
-                        ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" Enabled="@(!_busy)" />
+            <DxComboBox InputId="activity-area" Data="_areas" @bind-Value="_area" @bind-Value:after="Search"
+                        NullText="All areas" AllowUserInput="false" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
         </div>
-        <div class="field">
+        <div class="field" @oninput="@(args => DateInput(args, true))">
             <label for="activity-from">From</label>
-            <DxDateEdit InputId="activity-from" @bind-Date="_from" DisplayFormat="dd/MM/yyyy" Format="dd/MM/yyyy"
-                        ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" Enabled="@(!_busy)" />
+            <DxDateEdit InputId="activity-from" @bind-Date="_from" @bind-Date:after="@(() => DateChanged(true))"
+                        DisplayFormat="dd/MM/yyyy" Format="dd/MM/yyyy" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
         </div>
-        <div class="field">
+        <div class="field" @oninput="@(args => DateInput(args, false))">
             <label for="activity-to">To</label>
-            <DxDateEdit InputId="activity-to" @bind-Date="_to" DisplayFormat="dd/MM/yyyy" Format="dd/MM/yyyy"
-                        ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" Enabled="@(!_busy)" />
+            <DxDateEdit InputId="activity-to" @bind-Date="_to" @bind-Date:after="@(() => DateChanged(false))"
+                        DisplayFormat="dd/MM/yyyy" Format="dd/MM/yyyy" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
         </div>
         <div class="actions">
-            <DxButton Text="Clear" RenderStyle="ButtonRenderStyle.Secondary" Click="Clear" Enabled="@(!_busy)" />
-            <DxButton Text="Search" SubmitFormOnClick="true" Enabled="@(!_busy)" />
+            <DxButton Text="Clear filters" RenderStyle="ButtonRenderStyle.Secondary" Click="Clear" />
         </div>
-    </form>
-    @if (_busy)
+    </section>
+    @if (FilterError is { } error)
     {
-        <AppLoadingPanel Text="Loading user activity…" />
+        <div class="notice" role="status">@error</div>
+    }
+    else if (_busy)
+    {
+        @* Keep the editors usable while automatic searches are in flight. *@
+        <div class="actions" role="status"><DxWaitIndicator Visible="true" /> Loading user activity…</div>
     }
     else if (_results is null)
     {
@@ -109,7 +115,11 @@
     private PageAccessResults? _results;
     private string? _user, _area;
     private DateTime? _from, _to;
+    private bool _invalidFrom, _invalidTo;
+    private CancellationTokenSource? _pending;
     private bool _busy = true;
+    private string? FilterError => _invalidFrom || _invalidTo ? "Enter a valid date in dd/MM/yyyy format or clear the field."
+        : _from > _to ? "Choose a start date on or before the end date." : null;
 
     // Only the interactive instance queries the log, avoiding a second request during prerendering.
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -123,22 +133,57 @@
     {
         _user = _area = null;
         _from = _to = null;
+        _invalidFrom = _invalidTo = false;
         return Search();
     }
 
-    private Task Search()
+    private Task DateInput(ChangeEventArgs args, bool from)
     {
-        if (_from > _to)
+        // Like the Samples finder, recognise a typed date before blur. Either bound can be empty.
+        var text = args.Value?.ToString()?.Trim();
+        var parsed = DateTime.TryParseExact(text, "d/M/yyyy", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var date);
+        var invalid = !string.IsNullOrEmpty(text) && !parsed;
+        if (from)
         {
-            Message("Choose a start date on or before the end date.");
-            return Task.CompletedTask;
+            _invalidFrom = invalid;
+            if (!invalid) _from = parsed ? date : null;
         }
-        _previous.Clear();
-        return Load(new(_user?.Trim(), _area, _from is null ? null : DateOnly.FromDateTime(_from.Value),
-            _to is null ? null : DateOnly.FromDateTime(_to.Value)));
+        else
+        {
+            _invalidTo = invalid;
+            if (!invalid) _to = parsed ? date : null;
+        }
+        return TypedFilterChanged();
     }
 
-    // Page through the last submitted filters even if the user has drafted a new search.
+    private Task DateChanged(bool from)
+    {
+        if (from) _invalidFrom = false;
+        else _invalidTo = false;
+        return ApplyFilters(delay: false);
+    }
+
+    private Task TypedFilterChanged() => ApplyFilters(delay: true);
+    private Task Search() => ApplyFilters(delay: false, force: true);
+
+    private Task ApplyFilters(bool delay, bool force = false)
+    {
+        if (FilterError is not null)
+        {
+            _pending?.Cancel();
+            _busy = false;
+            return Task.CompletedTask;
+        }
+        var search = new PageAccessSearch(_user?.Trim(), _area, _from is null ? null : DateOnly.FromDateTime(_from.Value),
+            _to is null ? null : DateOnly.FromDateTime(_to.Value));
+        // Blurring an already applied date can raise another change event.
+        if (!force && !_busy && _results is not null && search == _applied) return Task.CompletedTask;
+        _previous.Clear();
+        return Load(search, delay);
+    }
+
+    // Cursors are only valid for the filters that produced the current results.
     private Task Older()
     {
         if (_busy || _results?.Next is not { } next) return Task.CompletedTask;
@@ -149,18 +194,39 @@
     private Task Newer() => !_busy && _previous.TryPop(out var before)
         ? Load(_applied with { Before = before }) : Task.CompletedTask;
 
-    private async Task Load(PageAccessSearch search)
+    private async Task Load(PageAccessSearch search, bool delay = false)
     {
+        _pending?.Cancel();
+        using var request = new CancellationTokenSource();
+        _pending = request;
         _busy = true;
-        _applied = search;
-        try { _results = await _api.SearchAsync(search); }
+        try
+        {
+            // Coalesce typing, but apply dropdown, calendar and paging changes immediately.
+            if (delay) await Task.Delay(300, request.Token);
+            var results = await _api.SearchAsync(search, request.Token);
+            if (request.IsCancellationRequested) return;
+            _applied = search;
+            _results = results;
+        }
+        catch (Exception) when (request.IsCancellationRequested) { }
         catch (Exception)
         {
             _results = null;
             Message("Unable to load user activity. Try refreshing the page.");
         }
-        finally { _busy = false; }
+        finally
+        {
+            // Superseded requests must not hide the latest search's loading indicator.
+            if (ReferenceEquals(_pending, request))
+            {
+                _pending = null;
+                _busy = false;
+            }
+        }
     }
+
+    public void Dispose() => _pending?.Cancel();
 
     private void Message(string text) => _toasts.ShowToast(new ToastOptions
     {

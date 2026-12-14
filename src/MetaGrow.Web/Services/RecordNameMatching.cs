@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
+using ApiModels;
 using F23.StringSimilarity;
+using Metagen.Shared.Models;
 
 namespace MetaGrow.Web.Services;
 
@@ -30,4 +32,37 @@ public static class RecordNameMatching
     public static bool Suggest(string? input, string? existing) =>
         LikelyDuplicate(input, existing) ||
         (Normalize(input).Length >= 3 && Normalize(existing).Contains(Normalize(input), StringComparison.Ordinal));
+
+    // Give reviewers context around an exact pair without suggesting a merge on surname alone.
+    // Skip initials and common words that would fill a row with unrelated farms.
+    internal static (string Word, string[] Names)? RelatedFarmNames(
+        PropertyDuplicateCandidate pair, IEnumerable<Property> farms, bool includeInactive)
+    {
+        if (pair.Confidence != PropertyDuplicateConfidence.VeryHigh) return null;
+
+        const int maxOtherNames = 4;
+        var words = Regex.Matches(pair.First.PropertyName ?? "", @"\b\p{L}{4,}\b")
+            .Select(match => match.Value)
+            .OrderByDescending(word => word.Length);
+        foreach (var word in words)
+        {
+            var pattern = $@"\b{Regex.Escape(word)}\b";
+            bool Matches(string? name) => name is not null &&
+                name.Contains(word, StringComparison.OrdinalIgnoreCase) &&
+                Regex.IsMatch(name, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (!Matches(pair.Second.PropertyName)) continue;
+
+            var others = farms.Where(farm => (includeInactive || farm.IsActive) &&
+                    farm.PropertyId != pair.First.PropertyId && farm.PropertyId != pair.Second.PropertyId &&
+                    Matches(farm.PropertyName))
+                .Select(farm => farm.PropertyName!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(maxOtherNames + 1)
+                .Order(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            if (others.Length is > 0 and <= maxOtherNames) return (word, others);
+        }
+
+        return null;
+    }
 }

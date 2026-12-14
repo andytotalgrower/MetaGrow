@@ -430,7 +430,10 @@
     private string FarmSurveyUrl(string area) =>
         $"/surveys/{area}?propertyId={_property!.PropertyId}&property={Uri.EscapeDataString(_property.PropertyName ?? string.Empty)}";
 
-    private void OpenDuplicateFarms() => Navigation.NavigateTo("/farms/duplicates");
+    // Carry the user's search into the review queue so they can check the same farms there.
+    private void OpenDuplicateFarms() => Navigation.NavigateTo(string.IsNullOrWhiteSpace(_propertyFilter)
+        ? "/farms/duplicates"
+        : $"/farms/duplicates?name={Uri.EscapeDataString(_propertyFilter.Trim())}");
     private void OpenReportingGroups() => Navigation.NavigateTo("/farms/report-groups");
 
     private const string BananaBlockType = "banana";

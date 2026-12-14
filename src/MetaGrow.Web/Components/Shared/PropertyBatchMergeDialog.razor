@@ -67,14 +67,15 @@
         .OrderByDescending(farm => _suggested.Contains(farm.PropertyId)).ThenBy(farm => farm.PropertyName).ToList();
     private List<ApiModels.Property> VisibleFarms => MatchingFarms.Take(100).ToList();
 
-    public Task OpenAsync(ApiModels.Property target, IEnumerable<int> suggested)
+    public Task OpenAsync(ApiModels.Property target, IEnumerable<int> suggested, string? initialSearch = null)
     {
         if (!IsReviewer || _busy || Pending(target.PropertyId)) return Task.CompletedTask;
         _session?.Stop();
         _target = target;
         _session = new(target.PropertyId, new PropertyMergeBatchGateway(TgsApi, Merges));
         _suggested = suggested.Where(id => id != target.PropertyId).ToHashSet();
-        _search = null;
+        // Carry a manual name search into the picker without selecting any source farm.
+        _search = initialSearch?.Trim();
         _showAll = false;
         _notified = false;
         _hasRun = false;

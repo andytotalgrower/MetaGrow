@@ -25,7 +25,7 @@
         <span class="note-icon" aria-hidden="true">i</span>
         <div>
             <strong>Review list only</strong>
-            <p>Names are compared after ignoring spacing and punctuation. Choose a merge direction to review the farm fields, block matches and live collision checks before anything can be approved.</p>
+            <p>We ignore spacing, punctuation and business endings such as Pty Ltd, P/L and Company. Search any part of a name to see other farms too. Review the farm details, blocks and safety checks before approving a merge.</p>
         </div>
     </section>
 
@@ -142,20 +142,23 @@
             </section>
         }
 
+        @* Use the same set of visible pairs for the count, rows and separate name results. *@
+        var pairs = FilteredCandidates;
+        var otherFarms = OtherNameMatches(pairs);
         <section class="filter-card" aria-labelledby="duplicate-filter-heading">
             <div class="filter-heading">
                 <div>
                     <span class="eyebrow">Review queue</span>
-                    <h2 id="duplicate-filter-heading">Filter candidates</h2>
+                    <h2 id="duplicate-filter-heading">Find farms</h2>
                 </div>
-                <span class="result-count">@FilteredCandidates.Count @ResultText(FilteredCandidates.Count)</span>
+                <span class="result-count">@pairs.Count @ResultText(pairs.Count)</span>
             </div>
             <div class="filter-grid">
                 <div class="filter-field name-filter">
                     <label for="duplicate-name-filter">Farm name</label>
                     <DxTextBox Id="duplicate-name-filter" @bind-Text="_nameFilter"
                                BindValueMode="BindValueMode.OnDelayedInput" InputDelay="200"
-                               NullText="Search either farm name"
+                               NullText="Search all farm names"
                                ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" />
                 </div>
                 <div class="filter-field">
@@ -171,7 +174,7 @@
             </div>
         </section>
 
-        @if (_candidates.Count == 0)
+        @if (_candidates.Count == 0 && string.IsNullOrWhiteSpace(_nameFilter))
         {
             <section class="clear-state">
                 <div class="clear-icon" aria-hidden="true">✓</div>
@@ -179,14 +182,14 @@
                 <p>The current farm names do not contain any close matches under these detection rules.</p>
             </section>
         }
-        else if (FilteredCandidates.Count == 0)
+        else if (pairs.Count == 0 && otherFarms.Count == 0)
         {
             <section class="empty-state">
                 <h2>No candidates match these filters</h2>
                 <p>Clear the filters or include inactive farms to see more results.</p>
             </section>
         }
-        else
+        else if (pairs.Count > 0)
         {
             <section class="candidate-card" aria-label="Potential duplicate farm pairs">
                 <div class="candidate-table-wrap">
@@ -201,7 +204,7 @@
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach (var candidate in FilteredCandidates)
+                            @foreach (var candidate in pairs)
                             {
                                 <tr>
                                     <td class="confidence-column">
@@ -212,6 +215,18 @@
                                     <td>@FarmCell(candidate.Second)</td>
                                     <td class="explanation-column">
                                         <div>@candidate.Explanation</div>
+                                        @* Related names are context only. Searching shows their separate records. *@
+                                        @if (string.IsNullOrWhiteSpace(_nameFilter) && _confidenceFilter == "All" &&
+                                             RecordNameMatching.RelatedFarmNames(candidate, _properties, _includeInactive) is { } related)
+                                        {
+                                            <div class="related-farms">
+                                                <small>Other names containing “@related.Word”</small>
+                                                <span>@string.Join(", ", related.Names)</span>
+                                                <DxButton Text="@($"Show all with {related.Word}")" SizeMode="SizeMode.Small"
+                                                          RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Outline"
+                                                          Click="@(() => _nameFilter = related.Word)" />
+                                            </div>
+                                        }
                                         @LinkedDataSummary(candidate.First)
                                         @LinkedDataSummary(candidate.Second)
                                     </td>
@@ -220,6 +235,27 @@
                         </tbody>
                     </table>
                 </div>
+            </section>
+        }
+
+        @if (otherFarms.Count > 0)
+        {
+            <section class="filter-card" aria-labelledby="other-farms-heading">
+                <div class="filter-heading">
+                    <h2 id="other-farms-heading">Other farms matching your search</h2>
+                    <span class="result-count">@otherFarms.Count @(otherFarms.Count == 1 ? "farm" : "farms")</span>
+                </div>
+                <p class="name-match-note">These farms share your search text. A shared name alone doesn’t establish a duplicate.</p>
+                <DxGrid @key="_nameFilter" Data="@otherFarms" KeyFieldName="@nameof(ApiModels.Property.PropertyId)"
+                        PageSize="10" TextWrapEnabled="true" HighlightRowOnHover="true">
+                    <Columns>
+                        <DxGridDataColumn Caption="Farm record" FieldName="@nameof(ApiModels.Property.PropertyName)">
+                            <CellDisplayTemplate Context="cell">
+                                @FarmCell((ApiModels.Property)cell.DataItem, isCandidate: false)
+                            </CellDisplayTemplate>
+                        </DxGridDataColumn>
+                    </Columns>
+                </DxGrid>
             </section>
         }
     }
@@ -235,6 +271,9 @@
 }
 
 @code {
+    [SupplyParameterFromQuery(Name = "name")]
+    private string? InitialNameFilter { get; set; }
+
     private static readonly string[] ConfidenceOptions = ["All", "Very high", "Likely", "Possible"];
 
     private List<PropertyDuplicateCandidate> _candidates = [];
@@ -267,6 +306,21 @@
         .Where(candidate => _confidenceFilter == "All" || ConfidenceText(candidate.Confidence) == _confidenceFilter)
         .ToList();
 
+    // Search the full farm list without turning a shared surname into a merge suggestion.
+    // A confidence filter explicitly limits the view to scored pairs.
+    private List<ApiModels.Property> OtherNameMatches(List<PropertyDuplicateCandidate> pairs)
+    {
+        if (_confidenceFilter != "All" || string.IsNullOrWhiteSpace(_nameFilter)) return [];
+
+        var term = _nameFilter.Trim();
+        var displayed = pairs.SelectMany(pair => new[] { pair.First.PropertyId, pair.Second.PropertyId }).ToHashSet();
+        return _properties
+            .Where(farm => (_includeInactive || farm.IsActive) && !displayed.Contains(farm.PropertyId))
+            .Where(farm => farm.PropertyName?.Contains(term, StringComparison.OrdinalIgnoreCase) == true)
+            .OrderBy(farm => farm.PropertyName)
+            .ToList();
+    }
+
     private int AffectedFarmCount => _candidates
         .SelectMany(candidate => new[] { candidate.First.PropertyId, candidate.Second.PropertyId })
         .Distinct()
@@ -281,6 +335,8 @@
 
     protected override async Task OnInitializedAsync()
     {
+        // Seed once so the user can change or clear a search carried over from farm setup.
+        _nameFilter = InitialNameFilter?.Trim();
         var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
         _isReviewer = user.IsInRole(MetaGrowRoles.Admin) || user.IsInRole(MetaGrowRoles.AgricultureManager);
         await LoadAsync();
@@ -312,18 +368,20 @@
 
             var candidateIds = _candidates
                 .SelectMany(candidate => new[] { candidate.First.PropertyId, candidate.Second.PropertyId })
-                .Distinct()
-                .ToArray();
-            if (candidateIds.Length > 0)
+                .Distinct();
+            // The TGS endpoint accepts up to 500 farms per safety check.
+            _dependencySummaries.Clear();
+            foreach (var batch in candidateIds.Chunk(500))
             {
-                var dependencies = await TgsApi.GetPropertyDependencySummaries(candidateIds);
+                var dependencies = await TgsApi.GetPropertyDependencySummaries(batch);
                 if (dependencies is null)
                 {
                     _error = TgsApi.ErrorMessage ?? "The farm safety checks could not be loaded.";
                     return;
                 }
 
-                _dependencySummaries = dependencies.ToDictionary(item => item.PropertyId);
+                foreach (var summary in dependencies)
+                    _dependencySummaries[summary.PropertyId] = summary;
             }
 
             var (deletionRequests, deletionError) = await Deletions.GetPendingAsync();
@@ -354,7 +412,7 @@
         }
     }
 
-    private RenderFragment FarmCell(ApiModels.Property farm) => @<div class="farm-cell">
+    private RenderFragment FarmCell(ApiModels.Property farm, bool isCandidate = true) => @<div class="farm-cell @(isCandidate ? "" : "name-match")">
         <div class="farm-name-row">
             <strong>@farm.PropertyName</strong>
             <span class="record-status @(farm.IsActive ? "active" : "inactive")">@(farm.IsActive ? "Active" : "Inactive")</span>
@@ -369,12 +427,16 @@
         @BlockCounts(farm.PropertyId)
         @if (_isReviewer)
         {
-            <DxButton Text="Merge duplicates into this farm" RenderStyle="ButtonRenderStyle.Secondary"
+            <DxButton Text="@(isCandidate ? "Merge duplicates into this farm" : "Review possible merges")" RenderStyle="ButtonRenderStyle.Secondary"
                       RenderStyleMode="ButtonRenderStyleMode.Outline" SizeMode="SizeMode.Small"
                       Enabled="@(_busyPropertyId is null && PendingMerge(farm.PropertyId) is null)"
-                      Click="@(() => OpenBatchMergeAsync(farm))" />
+                      Click="@(() => OpenBatchMergeAsync(farm, isCandidate))" />
         }
-        @DependencyAssessment(farm)
+        @* Only scored pairs have loaded dependency checks and may offer deletion. *@
+        @if (isCandidate)
+        {
+            @DependencyAssessment(farm)
+        }
     </div>;
 
     private RenderFragment LinkedDataSummary(ApiModels.Property farm) => @<text>
@@ -534,10 +596,11 @@
     private Task OpenMergeAsync(int sourcePropertyId, int targetPropertyId) =>
         _mergeDialog?.OpenAsync(sourcePropertyId, targetPropertyId) ?? Task.CompletedTask;
 
-    private Task OpenBatchMergeAsync(ApiModels.Property farm) =>
+    private Task OpenBatchMergeAsync(ApiModels.Property farm, bool isCandidate) =>
         _batchMergeDialog?.OpenAsync(farm, _candidates
             .Where(candidate => candidate.First.PropertyId == farm.PropertyId || candidate.Second.PropertyId == farm.PropertyId)
-            .Select(candidate => candidate.First.PropertyId == farm.PropertyId ? candidate.Second.PropertyId : candidate.First.PropertyId))
+            .Select(candidate => candidate.First.PropertyId == farm.PropertyId ? candidate.Second.PropertyId : candidate.First.PropertyId),
+            isCandidate ? null : _nameFilter)
         ?? Task.CompletedTask;
 
     private Task ReviewMergeAsync(MetaGrowPropertyMergeRequestDto request) =>
