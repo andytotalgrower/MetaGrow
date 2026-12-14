@@ -11,6 +11,8 @@
     <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.14">
       <NoWarn>NU1510</NoWarn>
     </PackageReference>
+    <!-- Microsoft.Extensions.DependencyModel otherwise resolves System.Text.Json 11.0.0. -->
+    <PackageReference Include="System.Text.Json" Version="11.0.1" />
     <ProjectReference Include="..\MetaGrow.Shared\MetaGrow.Shared.csproj" />
     <ProjectReference Include="..\..\..\Metagen.Shared\Metagen.Shared.csproj" />
     <ProjectReference Include="..\..\..\Metagen.AccountSettings.Razor\Metagen.AccountSettings.Razor.csproj" />
