@@ -87,6 +87,39 @@ namespace MetaGrow.Api.Data.Migrations
                     b.ToTable("AspNetUsers", (string)null);
                 });
 
+            modelBuilder.Entity("MetaGrow.Api.Data.PageAccessLog", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("AccessedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PageKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int?>("SurveyId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccessedUtc", "Id");
+
+                    b.HasIndex("UserId", "AccessedUtc", "Id");
+
+                    b.ToTable("PageAccessLogs");
+                });
+
             modelBuilder.Entity("MetaGrow.Api.Data.PropertyDeletionRequest", b =>
                 {
                     b.Property<Guid>("Id")

@@ -1,0 +1,30 @@
+/* Match the survey filter panels and keep the grid inside the available drawer width. */
+.activity-page { display:flex; flex-direction:column; width:100%; min-width:0; gap:1rem; padding-bottom:2rem; }
+.filters {
+    display:grid;
+    grid-template-columns:minmax(14rem, 1.6fr) minmax(11rem, 1fr) 10rem 10rem auto;
+    align-items:end;
+    gap:.8rem;
+    padding:1rem;
+    background:var(--dxds-color-surface-neutral-subdued-rest);
+    border:1px solid var(--dxds-color-border-neutral-subdued-rest);
+    border-radius:.5rem;
+}
+.field { display:flex; flex-direction:column; gap:.35rem; min-width:0; }
+.field label { font-size:.8rem; font-weight:600; }
+::deep .field > .dxbl-component { width:100%; }
+.actions, .results-heading { display:flex; align-items:center; flex-wrap:wrap; gap:.65rem; }
+.results-heading { justify-content:space-between; }
+h2 { font-size:1.125rem; margin:0; }
+p, small { margin:.25rem 0 0; color:var(--dxds-color-content-neutral-subdued-rest); }
+.notice { text-align:center; padding:2rem; border:1px dashed var(--mg-border); border-radius:.5rem; }
+.address { overflow-wrap:anywhere; }
+.primary { font-weight:600; }
+.grid-scroll { overflow-x:auto; }
+::deep .activity-grid { min-width:55rem; }
+@container page-content (max-width:64rem) {
+    .filters { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+}
+@container page-content (max-width:34rem) {
+    .filters { grid-template-columns:1fr; }
+}

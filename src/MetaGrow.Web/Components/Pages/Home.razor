@@ -193,7 +193,7 @@
     </AuthorizeView>
 
     <AuthorizeView Roles="@(MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Accountant)">
-        <DashboardApprovals @ref="_approvals" />
+        <DashboardApprovals @ref="_approvals" SurveyDeleted="OnSurveyDeleted" />
     </AuthorizeView>
 
 </div>
@@ -214,6 +214,7 @@
     private int? _statusId;
     private int? _agronomistId;
     private List<IncompleteSurveySummaryDto> _surveys = [];
+    private readonly HashSet<(MetaGrowSurveyType Type, int Id)> _confirmedDeletions = [];
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private readonly CancellationTokenSource _lifetimeCancellation = new();
     private CancellationTokenSource? _debounceCancellation;
@@ -224,6 +225,17 @@
     private Task OnSurveyDeletionRequestedAsync(MetaGrowSampleSurveyDeletionDto request) =>
         _approvals?.ShowSubmittedDeletionAsync(request) ?? Task.CompletedTask;
     private IGrid? _queueGrid;
+
+    private void OnSurveyDeleted(MetaGrowSampleSurveyDeletionDto survey)
+    {
+        if (survey.Status != MetaGrowSampleSurveyDeletionStatus.Completed || survey.SurveyType == MetaGrowSurveyType.Sample) return;
+        // Survey IDs can overlap across areas. Keep the confirmed identity through an in-flight queue refresh.
+        _confirmedDeletions.Add((survey.SurveyType, survey.SurveyId));
+        _surveys.RemoveAll(IsConfirmedDeleted);
+    }
+
+    private bool IsConfirmedDeleted(IncompleteSurveySummaryDto survey) =>
+        _confirmedDeletions.Contains((SurveyType(survey), survey.SurveyId));
 
     private void FitQueueColumns()
     {
@@ -283,10 +295,12 @@
 
             await InvokeAsync(() =>
             {
-                _surveys = surveys ?? [];
+                _surveys = surveys?.Where(survey => !IsConfirmedDeleted(survey)).ToList() ?? [];
                 _errorMessage = surveys is null
                     ? TgsApi.ErrorMessage ?? "The incomplete survey work queue could not be loaded from the TGS API."
                     : null;
+                // Realtime and timer refreshes run outside component events.
+                if (!isInitialLoad) StateHasChanged();
             });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -294,7 +308,11 @@
         }
         catch (Exception exception)
         {
-            await InvokeAsync(() => _errorMessage = exception.Message);
+            await InvokeAsync(() =>
+            {
+                _errorMessage = exception.Message;
+                if (!isInitialLoad) StateHasChanged();
+            });
         }
         finally
         {

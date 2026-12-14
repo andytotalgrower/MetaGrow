@@ -158,6 +158,8 @@ public class MultiCropSetupTests
         Assert.Equal(managementVisible, html.Contains("/admin/action-lists", StringComparison.Ordinal));
         Assert.Equal(adminOnlyVisible, html.Contains("/admin/crop-types", StringComparison.Ordinal));
         Assert.Equal(adminOnlyVisible, html.Contains("/farms/report-groups", StringComparison.Ordinal));
+        // Personal settings and management roles must not expose the cross-account history.
+        Assert.Equal(adminOnlyVisible, html.Contains("/admin/user-activity", StringComparison.Ordinal));
     }
 
     private sealed class LocalPreferences : IReportPreferenceApiClient

@@ -54,6 +54,12 @@
                         <DxButton Text="Next" IconCssClass="oi oi-chevron-right" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && position + 1 < _positions.Count)" Click="@(() => GoTo(_positions[position + 1]))" />
                     </div>
                 </section>
+                @if (Editable)
+                {
+                    <section class="field-card">
+                        <FieldCorrectionReason @key="plant" InputId="plant-reason" @bind-Text="plant.Reason" Enabled="@(!_busy)" />
+                    </section>
+                }
                 @foreach (var group in plant.Rows.GroupBy(r => new { r.Field.GroupId, r.Field.GroupName, r.Field.BlockWide }))
                 {
                     var options = group.Where(r => !r.Visible).Select(r => r.Field).ToList();
@@ -103,9 +109,6 @@
                 @if (Editable)
                 {
                     @if (_busy) { <AppLoadingPanel Text="Saving plant changes…" /> }
-                    <section class="field-card">
-                        <FieldCorrectionReason @key="plant" InputId="plant-reason" @bind-Text="plant.Reason" Enabled="@(!_busy)" />
-                    </section>
                     <div class="field-card plant-save actions">
                         @if (_plantError.Length > 0) { <span role="alert" class="text-danger">@_plantError</span> }
                         <span class="hint">@plant.Block.Name · Plant @plant.PlantNo · @plant.Rows.Count(r => r.Changed) changed</span>

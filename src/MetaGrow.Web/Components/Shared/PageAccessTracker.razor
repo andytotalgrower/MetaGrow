@@ -1,0 +1,57 @@
+@using System.Reflection
+@using MetaGrow.Shared.Models
+@using MetaGrow.Web.Services
+@inject PageAccessApiClient _api
+@inject AuthenticationStateProvider _authentication
+@inject IAuthorizationPolicyProvider _policies
+@inject IAuthorizationService _authorization
+@inject ILogger<PageAccessTracker> _logger
+
+@code {
+    [Parameter, EditorRequired] public RouteData Route { get; set; } = default!;
+    private (PageVisit? Visit, int? RecommendationId) _previous;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Interactive rendering skips prerendering. A drawer toggle, list filter or ordinary rerender
+        // keeps the same destination, while leaving and returning to a page starts a fresh visit.
+        var route = Route;
+        var visit = GetVisit(route);
+        var destination = (visit, route.RouteValues.GetValueOrDefault("RecommendationId") as int?);
+        if (_previous == destination) return;
+        _previous = destination;
+        if (visit is null) return;
+
+        try
+        {
+            // A matched route can still render the sign-in redirect. Apply the page's own policies
+            // so an access-denied attempt never counts as a visit.
+            var user = (await _authentication.GetAuthenticationStateAsync()).User;
+            if (user.Identity?.IsAuthenticated != true) return;
+            var policy = await AuthorizationPolicy.CombineAsync(_policies, route.PageType.GetCustomAttributes<AuthorizeAttribute>(true));
+            if (policy is null || !(await _authorization.AuthorizeAsync(user, null, policy)).Succeeded) return;
+            await _api.RecordAsync(visit);
+        }
+        catch (Exception error)
+        {
+            // Logging is best effort. Avoid leaking request details or interrupting the survey.
+            _logger.LogWarning("Unable to record access to {PageKey} ({ErrorType}).", visit.PageKey, error.GetType().Name);
+        }
+    }
+
+    public static PageVisit? GetVisit(RouteData route)
+    {
+        // Only known report tabs have distinct keys. Other route values, including public share
+        // tokens and arbitrary report tab text, cannot be copied into the log.
+        var key = (route.PageType.Name, (route.RouteValues.GetValueOrDefault("View") as string)?.ToLowerInvariant()) switch
+        {
+            ("BananaReports", "weekly-averages") => "BananaWeekly",
+            ("MultiCropReports", "history") => "MultiCropHistory",
+            ("MultiCropReports", "templates") => "MultiCropTemplates",
+            _ => route.PageType.Name
+        };
+        if (!AccessPage.All.ContainsKey(key)) return null;
+        var surveyId = route.RouteValues.GetValueOrDefault("SurveyId") as int?;
+        return new PageVisit(key, surveyId is > 0 ? surveyId : null);
+    }
+}

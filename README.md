@@ -39,6 +39,14 @@ See [AUTHENTICATION.md](AUTHENTICATION.md) for the authentication architecture a
 
 Administration also includes a searchable crop guide library with nightly SharePoint sync and administrator outage notifications. See the [product reference library setup and recovery guide](docs/product-reference-library.md).
 
+### User activity
+
+Admins can open **Administration → User activity** (`/admin/user-activity`) to search by a full user ID, part of a primary or linked email address, area and inclusive Brisbane dates. The newest visits appear first. Addresses reflect the current account, so a linked address finds the whole account's activity. An address alone cannot identify which person used a shared account.
+
+The Web app records an authorised interactive page opening, including a direct survey link or a return visit. It skips prerendering, ordinary redraws, query-only changes, public shares, account pages and denied routes. A visit does not establish that data loaded successfully or that someone edited a record. Logging failures leave the page usable and can result in missing visits.
+
+Deploy the API with the `AddPageAccessLogs` migration before the Web app. The MetaGrow table stores the user ID, UTC timestamp, fixed page key and optional survey ID. Only the admin search resolves addresses. There is no historical backfill or automatic deletion. When adding or renaming a work page, update `AccessPage.All` and keep existing keys readable.
+
 ### Surveys and laboratory results
 
 - Responsive multi-crop and banana survey finders with saved filters and mobile card views

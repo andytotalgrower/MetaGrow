@@ -1,0 +1,169 @@
+@page "/admin/user-activity"
+@using ApiModels.MetaGrow
+@using MetaGrow.Shared.Models
+@using MetaGrow.Web.Services
+@attribute [Authorize(Roles = MetaGrowRoles.Admin)]
+@inject PageAccessApiClient _api
+@inject IToastNotificationService _toasts
+
+<PageTitle>User activity | MetaGrow</PageTitle>
+<DxToastProvider Name="ActivityMessages" StickToViewport="true" />
+<div class="activity-page">
+    <WorkAreaHeader Eyebrow="Administration" Title="User activity"
+                    Description="See when signed-in users opened pages. All dates and times are in Brisbane time.">
+        <AdminBackLink />
+        <DxButton Text="Refresh" IconCssClass="oi oi-reload" Enabled="@(!_busy)" Click="Search"
+                  RenderStyle="ButtonRenderStyle.Light" RenderStyleMode="ButtonRenderStyleMode.Outline" />
+    </WorkAreaHeader>
+    <form class="filters" role="search" @onsubmit="Search" @onsubmit:preventDefault>
+        <div class="field">
+            <label for="activity-user">User</label>
+            <DxTextBox InputId="activity-user" @bind-Text="_user" NullText="Email address or user ID"
+                       BindValueMode="BindValueMode.OnInput" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" Enabled="@(!_busy)" />
+        </div>
+        <div class="field">
+            <label for="activity-area">Area</label>
+            <DxComboBox InputId="activity-area" Data="_areas" @bind-Value="_area" NullText="All areas" AllowUserInput="false"
+                        ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" Enabled="@(!_busy)" />
+        </div>
+        <div class="field">
+            <label for="activity-from">From</label>
+            <DxDateEdit InputId="activity-from" @bind-Date="_from" DisplayFormat="dd/MM/yyyy" Format="dd/MM/yyyy"
+                        ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" Enabled="@(!_busy)" />
+        </div>
+        <div class="field">
+            <label for="activity-to">To</label>
+            <DxDateEdit InputId="activity-to" @bind-Date="_to" DisplayFormat="dd/MM/yyyy" Format="dd/MM/yyyy"
+                        ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Auto" Enabled="@(!_busy)" />
+        </div>
+        <div class="actions">
+            <DxButton Text="Clear" RenderStyle="ButtonRenderStyle.Secondary" Click="Clear" Enabled="@(!_busy)" />
+            <DxButton Text="Search" SubmitFormOnClick="true" Enabled="@(!_busy)" />
+        </div>
+    </form>
+    @if (_busy)
+    {
+        <AppLoadingPanel Text="Loading user activity…" />
+    }
+    else if (_results is null)
+    {
+        <div class="notice" role="alert">Activity could not be loaded. Use Refresh to try again.</div>
+    }
+    else if (_results.Rows.Length == 0)
+    {
+        <div class="notice" role="status">No page visits match these filters.</div>
+    }
+    else
+    {
+        <div class="results-heading">
+            <div>
+                <h2>Page visits</h2>
+                <p>Newest first. Each account shows its current primary email followed by linked addresses.</p>
+            </div>
+            <div class="actions">
+                <DxButton Text="Newer" Enabled="@(_previous.Count > 0)" Click="Newer" RenderStyle="ButtonRenderStyle.Secondary" />
+                <span>Page @(_previous.Count + 1)</span>
+                <DxButton Text="Older" Enabled="@(_results.Next is not null)" Click="Older" RenderStyle="ButtonRenderStyle.Secondary" />
+            </div>
+        </div>
+        @* Sort and page on the server so a column sort cannot silently reorder just one batch. *@
+        <div class="grid-scroll">
+            <DxGrid Data="_results.Rows" KeyFieldName="Id" ShowAllRows="true" AllowSort="false"
+                    HighlightRowOnHover="true" TextWrapEnabled="true" CssClass="activity-grid">
+                <Columns>
+                    <DxGridDataColumn Caption="Accessed (Brisbane)" Width="185px">
+                        <CellDisplayTemplate Context="cell">
+                            @TimeZoneInfo.ConvertTimeFromUtc(((PageAccessRow)cell.DataItem).AccessedUtc, AccessPage.Brisbane).ToString("dd MMM yyyy HH:mm:ss")
+                        </CellDisplayTemplate>
+                    </DxGridDataColumn>
+                    <DxGridDataColumn Caption="Email addresses">
+                        <CellDisplayTemplate Context="cell">
+                            @{ var visit = (PageAccessRow)cell.DataItem; }
+                            @if (visit.Emails.Length == 0)
+                            {
+                                <span class="address">User ID @visit.UserId</span>
+                            }
+                            @foreach (var address in visit.Emails)
+                            {
+                                <div class="address @(address.IsPrimary ? "primary" : "")">
+                                    @address.Email
+                                    @if (!address.IsConfirmed) { <small>(unconfirmed)</small> }
+                                </div>
+                            }
+                        </CellDisplayTemplate>
+                    </DxGridDataColumn>
+                    <DxGridDataColumn FieldName="@nameof(PageAccessRow.Area)" Caption="Area" Width="170px" />
+                    <DxGridDataColumn FieldName="@nameof(PageAccessRow.Page)" Caption="Page" Width="190px" />
+                    @* Keep identifiers copyable in the same form used by survey links. *@
+                    <DxGridDataColumn FieldName="@nameof(PageAccessRow.SurveyId)" Caption="Survey ID" DisplayFormat="0" Width="100px" />
+                </Columns>
+            </DxGrid>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly string[] _areas = AccessPage.All.Values.Select(page => page.Area).Distinct().Order().ToArray();
+    private readonly Stack<VisitCursor?> _previous = new();
+    private PageAccessSearch _applied = new();
+    private PageAccessResults? _results;
+    private string? _user, _area;
+    private DateTime? _from, _to;
+    private bool _busy = true;
+
+    // Only the interactive instance queries the log, avoiding a second request during prerendering.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await Search();
+        StateHasChanged();
+    }
+
+    private Task Clear()
+    {
+        _user = _area = null;
+        _from = _to = null;
+        return Search();
+    }
+
+    private Task Search()
+    {
+        if (_from > _to)
+        {
+            Message("Choose a start date on or before the end date.");
+            return Task.CompletedTask;
+        }
+        _previous.Clear();
+        return Load(new(_user?.Trim(), _area, _from is null ? null : DateOnly.FromDateTime(_from.Value),
+            _to is null ? null : DateOnly.FromDateTime(_to.Value)));
+    }
+
+    // Page through the last submitted filters even if the user has drafted a new search.
+    private Task Older()
+    {
+        if (_busy || _results?.Next is not { } next) return Task.CompletedTask;
+        _previous.Push(_applied.Before);
+        return Load(_applied with { Before = next });
+    }
+
+    private Task Newer() => !_busy && _previous.TryPop(out var before)
+        ? Load(_applied with { Before = before }) : Task.CompletedTask;
+
+    private async Task Load(PageAccessSearch search)
+    {
+        _busy = true;
+        _applied = search;
+        try { _results = await _api.SearchAsync(search); }
+        catch (Exception)
+        {
+            _results = null;
+            Message("Unable to load user activity. Try refreshing the page.");
+        }
+        finally { _busy = false; }
+    }
+
+    private void Message(string text) => _toasts.ShowToast(new ToastOptions
+    {
+        ProviderName = "ActivityMessages", Title = "User activity", Text = text, RenderStyle = ToastRenderStyle.Danger
+    });
+}

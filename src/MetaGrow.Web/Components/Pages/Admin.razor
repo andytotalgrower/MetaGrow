@@ -33,4 +33,13 @@
         </div>
     </section>
     </AuthorizeView>
+    @* Only administrators may resolve access records to account email addresses. *@
+    <AuthorizeView Roles="@MetaGrowRoles.Admin">
+        <section aria-labelledby="activity-heading">
+            <h2 id="activity-heading">Activity</h2>
+            <div class="tiles">
+                <IndexTile NavigateUrl="/admin/user-activity" Title="User activity" Description="See when users opened surveys, reports and other pages." IconCssClass="icon-user" />
+            </div>
+        </section>
+    </AuthorizeView>
 </div>

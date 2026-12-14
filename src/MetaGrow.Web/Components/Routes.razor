@@ -3,6 +3,8 @@
         <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
             <NotAuthorized><MetaGrow.Web.Components.Account.Shared.RedirectToLogin /></NotAuthorized>
         </AuthorizeRouteView>
+        @* Observe matched routes, including direct links and browser history, without recording raw URLs. *@
+        <PageAccessTracker Route="routeData" />
         <FocusOnNavigate RouteData="routeData" Selector="h1" />
     </Found>
 </Router>

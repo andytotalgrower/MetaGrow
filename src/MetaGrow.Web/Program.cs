@@ -55,6 +55,8 @@ builder.Services.AddScoped<SessionCookieEvents>();
 builder.Services.AddScoped<AuthApiClient>();
 builder.Services.AddScoped<ApiTokenService>();
 builder.Services.AddScoped<AccountApiClient>();
+// Page visits share the signed-in user's API session.
+builder.Services.AddScoped<PageAccessApiClient>();
 // The report and editor use the same reviewer identity and workflow transition.
 builder.Services.AddScoped<SurveyWorkflowClient>();
 builder.Services.AddScoped<IAccountSettingsBackend, MetaGrowAccountSettingsBackend>();

@@ -20,6 +20,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<PropertyMergeRequest> PropertyMergeRequests => Set<PropertyMergeRequest>();
     public DbSet<SampleSurveyDeletionRequest> SampleSurveyDeletionRequests => Set<SampleSurveyDeletionRequest>();
     public DbSet<UserEmailAddress> UserEmailAddresses => Set<UserEmailAddress>();
+    public DbSet<PageAccessLog> PageAccessLogs => Set<PageAccessLog>();
     public DbSet<MetaGrow.Shared.Models.SoilReportDefinition> SoilReportDefinitions => Set<MetaGrow.Shared.Models.SoilReportDefinition>();
     public DbSet<SoilReportDefinitionAudit> SoilReportDefinitionAudits => Set<SoilReportDefinitionAudit>();
     public DbSet<MetaGrow.Shared.Models.SoilDefinitionField> SoilReportDefinitionFields => Set<MetaGrow.Shared.Models.SoilDefinitionField>();
@@ -31,6 +32,14 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         SoilReportDefinitionMapping.Configure(builder);
         SoilReportMapping.Configure(builder);
         ReportReminderMapping.Configure(builder);
+        // Preserve the visit if an account is later removed. Addresses are resolved only for admin reads.
+        builder.Entity<PageAccessLog>(entity =>
+        {
+            entity.Property(visit => visit.UserId).HasMaxLength(450).IsRequired();
+            entity.Property(visit => visit.PageKey).HasMaxLength(64).IsRequired();
+            entity.HasIndex(visit => new { visit.AccessedUtc, visit.Id });
+            entity.HasIndex(visit => new { visit.UserId, visit.AccessedUtc, visit.Id });
+        });
         builder.Entity<QaEmailReceipt>(entity =>
         {
             // Claim the submission before contacting Graph, including across multiple API instances.

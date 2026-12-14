@@ -120,6 +120,7 @@
 <PropertyMergeReviewDialog @ref="_mergeDialog" IsReviewer="true" MergeCompleted="MergeCompletedAsync" />
 
 @code {
+    [Parameter] public EventCallback<MetaGrowSampleSurveyDeletionDto> SurveyDeleted { get; set; }
     private readonly List<string> _loadErrors = [];
     private List<MetaGrowPropertyDeletionDto> _propertyDeletionRequests = [];
     private List<MetaGrowPropertyMergeRequestDto> _propertyMergeRequests = [];
@@ -367,15 +368,17 @@
 
                 case MetaGrowSampleSurveyDeletionDto request:
                     var (survey, surveyError) = await SampleSurveyDeletions.ApproveAsync(request.Id);
-                    if (survey is null)
+                    if (survey?.Status != MetaGrowSampleSurveyDeletionStatus.Completed)
                     {
-                        ShowToast("Survey deletion failed", surveyError ?? "The Sample survey deletion could not be approved.", ToastRenderStyle.Danger);
+                        ShowToast("Survey deletion failed", surveyError ?? $"The {SurveyTypeName(request.SurveyType)} survey deletion could not be confirmed.", ToastRenderStyle.Danger);
                         await LoadApprovalsAsync();
                         return;
                     }
+                    // Update the work queue as soon as the API confirms the deletion, before reloading the inbox.
+                    await SurveyDeleted.InvokeAsync(survey);
                     ShowToast(
                         "Survey deleted",
-                        $"Sample survey {survey.SurveyId} was deleted.{LabResultCompletionText(survey)}",
+                        $"{SurveyTypeName(survey.SurveyType)} survey {survey.SurveyId} was deleted.{LabResultCompletionText(survey)}",
                         ToastRenderStyle.Success);
                     break;
             }
