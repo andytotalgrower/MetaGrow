@@ -155,7 +155,8 @@ public sealed class SoilReportAiActions(OpenAiResponseService _openAi, SoilRepor
         return Regex.Split(prose.Trim(), @"[.!?]+[""'’”)]*(?:\s+|$)").Count(part => !string.IsNullOrWhiteSpace(part));
     }
 
-    private static IEnumerable<double> Numbers(string text)
+    // The multi-crop evidence check uses the same numeric claim and block-alias conventions.
+    internal static IEnumerable<double> Numbers(string text)
     {
         // Block aliases are identifiers, not numerical claims. Scientific notation is retained for small lab readings.
         text = Regex.Replace(text, @"\[B\d+\]", "");

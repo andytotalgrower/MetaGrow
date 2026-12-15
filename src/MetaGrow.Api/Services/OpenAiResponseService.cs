@@ -9,7 +9,14 @@ namespace MetaGrow.Api.Services;
 #pragma warning disable OPENAI001
 
 /// <summary>Server-only, bounded model calls. Never logs credentials, prompts, report data or raw provider errors.</summary>
-public sealed class OpenAiResponseService
+public interface IOpenAiResponseService
+{
+    Task<OpenAiTextResult> GenerateAsync(string instructions, string input, string? schema, int maxOutputTokens,
+        CancellationToken cancellationToken, string schemaName = "soil_key_actions");
+}
+
+// Soil, banana and multi-crop requests share credentials, timeouts and the no-storage policy.
+public sealed class OpenAiResponseService : IOpenAiResponseService
 {
     private readonly ResponsesClient? _client;
     private readonly ILogger<OpenAiResponseService> _logger;
@@ -31,7 +38,7 @@ public sealed class OpenAiResponseService
     }
 
     public async Task<OpenAiTextResult> GenerateAsync(string instructions, string input, string? schema,
-        int maxOutputTokens, CancellationToken cancellationToken)
+        int maxOutputTokens, CancellationToken cancellationToken, string schemaName = "soil_key_actions")
     {
         if (_client is null)
             throw new InvalidOperationException("OpenAI is not configured for this API process. Set MetaGrow__OpenAIKey and restart the API and its hosting process.");
@@ -44,7 +51,7 @@ public sealed class OpenAiResponseService
         };
         options.InputItems.Add(ResponseItem.CreateUserMessageItem(input));
         if (schema is not null)
-            options.TextOptions = new() { TextFormat = ResponseTextFormat.CreateJsonSchemaFormat("soil_key_actions", BinaryData.FromString(schema), jsonSchemaIsStrict: true) };
+            options.TextOptions = new() { TextFormat = ResponseTextFormat.CreateJsonSchemaFormat(schemaName, BinaryData.FromString(schema), jsonSchemaIsStrict: true) };
         try
         {
             var response = (await _client.CreateResponseAsync(options, timeout.Token)).Value;

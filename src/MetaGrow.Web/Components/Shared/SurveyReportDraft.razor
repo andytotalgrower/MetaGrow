@@ -1,0 +1,113 @@
+@using MetaGrow.Shared.Models
+@using MetaGrow.Shared.Services
+@using MetaGrow.Web.Services
+
+@* Match soil's inline draft controls. Each card owns one previously blank report section. *@
+<div class="key-action-draft no-print" aria-busy="@Busy">
+    <div class="draft-tools">
+        <strong>AI suggestions</strong>
+        @if (Busy && Progress.Length > 0) { <DxWaitIndicator Visible="true" /> }
+        @if (!Session.IsBanana && Session.Pending.Any(p => !p.Confirm && p.Section != MultiCropSection.KeyFindings))
+        {
+            <DxButton Text="Accept all eligible observations" IconCssClass="oi oi-check ai-accept-all-icon" CssClass="draft-accept"
+                      RenderStyle="ButtonRenderStyle.Info" Enabled="@(!Busy && _editing is null && Session.Select(null) is not null)"
+                      Click="@(() => AcceptRequested.InvokeAsync(null))" />
+        }
+        @if (!Busy && Session.Pending.Count == 0 && Session.Available.Length > 0)
+        {
+            <DxButton Text="Review suggestions" IconCssClass="icon icon-ai" SizeMode="SizeMode.Small"
+                      RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => OpenReview.InvokeAsync())" />
+        }
+        <small role="status" aria-live="polite">@Status</small>
+    </div>
+    @if (Session.Batch?.HistoryNote is { } note) { <small>@note</small> }
+    @if (Session.Batch?.Checks is { Count: > 0 } checks)
+    {
+        <details>
+            <summary>Check before QA (@checks.Count)</summary>
+            <ul>@foreach (var check in checks) { <li>@check</li> }</ul>
+        </details>
+    }
+    @foreach (var item in Session.Pending)
+    {
+        var label = MultiCropAiRules.Label(item.Section);
+        var editing = item == _editing;
+        <div class="action" @key="item">
+            <div class="action-heading">
+                <h4>@label</h4>
+                <div class="action-tools no-print">
+                    @if (editing)
+                    {
+                        <DxButton IconCssClass="oi oi-x" CssClass="btn-icon-only" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary"
+                                  aria-label="@($"Cancel edit of {label}")" title="Cancel edit" Enabled="@(!Busy)" Click="CancelEdit" />
+                    }
+                    else
+                    {
+                        <DxButton IconCssClass="oi oi-pencil" CssClass="btn-icon-only" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary"
+                                  aria-label="@($"Edit {label}")" title="Edit wording" Enabled="@(!Busy && _editing is null)" Click="@(() => BeginEdit(item))" />
+                    }
+                    <DxButton IconCssClass="oi oi-check" CssClass="draft-accept btn-icon-only" RenderStyle="ButtonRenderStyle.Info" SizeMode="SizeMode.Small"
+                              aria-label="@($"Accept and save {label}")" title="@($"Accept and save {label}")"
+                              Enabled="@(!Busy && (_editing is null || editing) && Session.Select(item) is not null)" Click="@(() => AcceptRequested.InvokeAsync(item))" />
+                    <DxButton IconCssClass="oi oi-trash" CssClass="btn-icon-only" RenderStyle="ButtonRenderStyle.Secondary" RenderStyleMode="ButtonRenderStyleMode.Text" SizeMode="SizeMode.Small"
+                              aria-label="@($"Dismiss {label}")" title="Dismiss suggestion" Enabled="@(!Busy && _editing is null)" Click="@(() => Dismiss(item))" />
+                </div>
+            </div>
+            @if (editing)
+            {
+                <div class="draft-fields">
+                    <DxMemo @bind-Text="Session.Edits[item.Section]" aria-label="@($"{label} wording")" Rows="4"
+                            Enabled="@(!Busy)" BindValueMode="BindValueMode.OnInput" />
+                </div>
+            }
+            else
+            {
+                <ul>@foreach (var line in ReportChartLayout.ObservationLines(Session.Edits[item.Section])) { <li>@line</li> }</ul>
+            }
+            @if (item.Confirm) { <small>Requires individual review. Check the wording and supporting facts.</small> }
+            <details>
+                <summary>Supporting survey facts</summary>
+                <ul>@foreach (var fact in item.Evidence) { <li>@fact</li> }</ul>
+            </details>
+        </div>
+    }
+</div>
+<ConfirmDialog @ref="_confirm" />
+
+@code {
+    [Parameter, EditorRequired] public MultiCropAiReviewSession Session { get; set; } = default!;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string Progress { get; set; } = "";
+    [Parameter] public EventCallback OpenReview { get; set; }
+    [Parameter] public EventCallback<MultiCropAiProposal?> AcceptRequested { get; set; }
+    private ConfirmDialog? _confirm;
+    private MultiCropAiProposal? _editing;
+    private string _original = "";
+
+    private string Status => Progress.Length > 0 ? Progress
+        : Session.GuidanceChanged ? "Regenerate to use the new guidance."
+        : Session.Pending.Count == 0 ? "No pending suggestions."
+        : "Accepting saves the wording to this report immediately.";
+
+    // Use the same editable text as the detailed review. Cancel restores just the local wording.
+    private void BeginEdit(MultiCropAiProposal item)
+    {
+        if (Busy || _editing is not null || !Session.Pending.Contains(item)) return;
+        _editing = item;
+        _original = Session.Edits[item.Section];
+    }
+
+    private void CancelEdit()
+    {
+        if (Busy || _editing is null) return;
+        Session.Edits[_editing.Section] = _original;
+        _editing = null;
+    }
+
+    private async Task Dismiss(MultiCropAiProposal item)
+    {
+        if (Busy || _editing is not null || _confirm is null) return;
+        if (await _confirm.ShowAsync($"Remove the {MultiCropAiRules.Label(item.Section)} suggestion?", "Dismiss suggestion", "Dismiss", true)
+            && !Busy && Session.Pending.Contains(item)) Session.Dismiss(item);
+    }
+}

@@ -7,7 +7,7 @@
            Text="The compact historical recommendation database is missing. Rebuild App_Data/References/SoilRecommendations.sqlite using docs/ai-runbooks/rebuild-historical-recommendations.md before publishing MetaGrow.Api. Keep the database excluded from git." />
   </Target>
 
-  <!-- Use a small portable task instead of shell commands. Only the exact database under a configured
+  <!-- Use a small portable task instead of shell commands. Only the exact databases under a configured
        publish directory can change attributes; the source database and unrelated files remain untouched. -->
   <UsingTask TaskName="MetaGrowSetHistoricalRecommendationsPublishReadOnly"
              TaskFactory="RoslynCodeTaskFactory"
@@ -24,31 +24,35 @@
       <Code Type="Fragment" Language="cs"><![CDATA[
         try
         {
-            var sourcePath = Path.GetFullPath(Path.Combine(ProjectDirectory, "App_Data", "References", "SoilRecommendations.sqlite"));
             // MSBuild paths may retain backslashes even when dotnet publish runs on a Unix build host.
             var configuredDirectory = DestinationDirectory.Replace('\\', Path.DirectorySeparatorChar).Replace('/', Path.DirectorySeparatorChar);
             var destinationRoot = Path.IsPathRooted(configuredDirectory)
                 ? configuredDirectory : Path.Combine(ProjectDirectory, configuredDirectory);
-            var destinationPath = Path.GetFullPath(Path.Combine(destinationRoot, "App_Data", "References", "SoilRecommendations.sqlite"));
             var comparison = Path.DirectorySeparatorChar == '\\' ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            if (string.Equals(sourcePath, destinationPath, comparison))
+            // Keep existing installations publishable without the optional survey reference.
+            foreach (var file in new[] { "SoilRecommendations.sqlite", "SurveyObservations.sqlite" })
             {
-                Log.LogError("The historical recommendation publish destination must differ from the source project directory.");
-                return false;
-            }
-            if (!File.Exists(destinationPath))
-            {
-                if (RequireFile)
+                var sourcePath = Path.GetFullPath(Path.Combine(ProjectDirectory, "App_Data", "References", file));
+                var destinationPath = Path.GetFullPath(Path.Combine(destinationRoot, "App_Data", "References", file));
+                if (string.Equals(sourcePath, destinationPath, comparison))
                 {
-                    Log.LogError("The expected compact historical recommendation database was not copied to the publish output.");
+                    Log.LogError("The historical recommendation publish destination must differ from the source project directory.");
                     return false;
                 }
-            }
-            else
-            {
-                var attributes = File.GetAttributes(destinationPath);
-                var desired = ReadOnly ? attributes | FileAttributes.ReadOnly : attributes & ~FileAttributes.ReadOnly;
-                if (attributes != desired) File.SetAttributes(destinationPath, desired);
+                if (!File.Exists(destinationPath))
+                {
+                    if (RequireFile && File.Exists(sourcePath))
+                    {
+                        Log.LogError("The expected compact historical recommendation database was not copied to the publish output.");
+                        return false;
+                    }
+                }
+                else
+                {
+                    var attributes = File.GetAttributes(destinationPath);
+                    var desired = ReadOnly ? attributes | FileAttributes.ReadOnly : attributes & ~FileAttributes.ReadOnly;
+                    if (attributes != desired) File.SetAttributes(destinationPath, desired);
+                }
             }
         }
         catch (Exception error)

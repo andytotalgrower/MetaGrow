@@ -6,6 +6,7 @@
 @using Metagen.Shared.Services
 @attribute [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist)]
 @inject ITgsApiService TgsApi
+@inject MultiCropAiApiClient _suggestions
 @inject SurveyWorkflowClient _workflow
 @inject NavigationManager Navigation
 
@@ -191,7 +192,12 @@
                     <span class="editor-kicker">Report content</span>
                     <h2 id="banana-comments-heading">Detailed agronomist comments</h2>
                 </div>
-                <SurveyBulletEditor @key="_editor" InputId="banana-comments" Label="Comments" Rows="7"
+                @* Drafting runs separately from the normal editor and never gates a manual save. *@
+                @if (_editor.Survey.StatusId == MultiCropSurveyStatus.InProgress && _review is not null)
+                {
+                    <MultiCropAiSuggestions @key="_review" Session="_review" Busy="_busy" Changed="StateHasChanged" />
+                }
+                <SurveyBulletEditor @key="_editor" InputId="banana-comments" Label="Comments" Rows="7" ReadOnly="@_busy"
                                     @bind-First="_editor.Survey.Comments1" @bind-Second="_editor.Survey.Comments2" />
             </section>
 
@@ -322,6 +328,12 @@
     [Parameter] public int SurveyId { get; set; }
 
     private BananaSurveyEditorDto? _editor;
+    private MultiCropAiReviewSession? _review;
+
+    // Opening an eligible editor starts one review. An ordinary save must not start another paid request.
+    private void StartReview(bool automatic) => _review = _editor?.Survey.StatusId == MultiCropSurveyStatus.InProgress &&
+        MetaGrow.Shared.Services.MultiCropAiRules.EmptySections(_editor.Survey).Length > 0
+        ? new(_editor, automatic) : null;
     private SurveyQaReviewer? _reviewer;
     private readonly List<string?> _keyFindings = [null, null, null, null, null, null];
     private bool _loading = true;
@@ -366,9 +378,15 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        // Preserve unsaved typing on route rerenders and ignore late responses for another survey.
+        if (_editor?.Survey.SurveyId == SurveyId && !_loading) return;
+        var id = SurveyId;
+        _review = null;
         _loading = true;
         _message = null;
-        _editor = await TgsApi.GetBananaSurveyEditor(SurveyId);
+        var editor = await TgsApi.GetBananaSurveyEditor(id);
+        if (id != SurveyId) return;
+        _editor = editor;
         if (_editor is null)
         {
             _message = TgsApi.ErrorMessage ?? "The survey editor could not be loaded.";
@@ -377,7 +395,10 @@
         {
             LoadKeyFindings();
             _qaHours = _editor.Survey.QaHours;
-            _reviewer = await _workflow.GetReviewerAsync(_editor.Survey, _editor.Agronomists);
+            var reviewer = await _workflow.GetReviewerAsync(_editor.Survey, _editor.Agronomists);
+            if (id != SurveyId) return;
+            _reviewer = reviewer;
+            StartReview(automatic: true);
         }
         _loading = false;
     }
@@ -398,30 +419,49 @@
 
     private async Task<bool> SaveAsync(bool showSuccess)
     {
-        if (_editor is null || !ValidateEditor()) return false;
+        if (_busy || _editor is null || !ValidateEditor()) return false;
+        var id = SurveyId;
         _busy = true;
         _message = null;
         _success = false;
         try
         {
             var survey = _editor.Survey;
-            var updated = await TgsApi.UpdateBananaSurveyEditor(
-                SurveyId,
-                new BananaSurveyEditorUpdateRequest
+            var request = new BananaSurveyEditorUpdateRequest
+            {
+                SurveyDate = survey.SurveyDate,
+                AgronomistId = survey.AgronomistId,
+                SurveyHours = survey.SurveyHours,
+                ReportHours = survey.ReportHours,
+                BillingComments = survey.BillingComments,
+                SurveyPurchaseOrderNumber = survey.ClientPurchaseOrderRef,
+                Comments1 = survey.Comments1,
+                Comments2 = survey.Comments2,
+                KeyFindings = _keyFindings.Select(value => value ?? string.Empty).ToList(),
+                FingerCountExcludedBlockIds = [.. _editor.FingerCountExcludedBlockIds],
+                ExpectedModificationDate = survey.ModificationDate,
+                ModifiedBy = _reviewer?.Email ?? "MetaGrow"
+            };
+            // Only an accepted suggestion changes the save route. Manual comments and QA use the usual workflow.
+            var review = _review?.ReviewForSave(_keyFindings);
+            BananaSurveyEditorDto? updated;
+            if (review is null) updated = await TgsApi.UpdateBananaSurveyEditor(id, request);
+            else
+            {
+                if (!_review!.IsCurrent)
                 {
-                    SurveyDate = survey.SurveyDate,
-                    AgronomistId = survey.AgronomistId,
-                    SurveyHours = survey.SurveyHours,
-                    ReportHours = survey.ReportHours,
-                    BillingComments = survey.BillingComments,
-                    SurveyPurchaseOrderNumber = survey.ClientPurchaseOrderRef,
-                    Comments1 = survey.Comments1,
-                    Comments2 = survey.Comments2,
-                    KeyFindings = _keyFindings.Select(value => value ?? string.Empty).ToList(),
-                    FingerCountExcludedBlockIds = [.. _editor.FingerCountExcludedBlockIds],
-                    ExpectedModificationDate = survey.ModificationDate,
-                    ModifiedBy = _reviewer?.Email ?? "MetaGrow"
-                });
+                    SetError("Restore the saved survey details and finger count selections or clear the accepted suggestion before saving.");
+                    return false;
+                }
+                request.ExpectedModificationDate = MetaGrow.Shared.Services.MultiCropAiRules.Version(survey);
+                try { updated = await _suggestions.SaveBanana(id, review, request); }
+                catch (Exception error)
+                {
+                    SetError(error is InvalidOperationException ? error.Message : "Could not verify the survey save. Check the report before retrying.");
+                    return false;
+                }
+            }
+            if (id != SurveyId) return false;
             if (updated is null)
             {
                 SetError(TgsApi.ErrorMessage ?? "The survey could not be saved.");
@@ -430,6 +470,7 @@
 
             _editor = updated;
             LoadKeyFindings();
+            StartReview(automatic: false);
             if (showSuccess)
             {
                 // QA hours are written by the following workflow transition when saving pending edits.
@@ -454,7 +495,9 @@
         _success = false;
         try
         {
+            var id = SurveyId;
             var (updated, error) = await _workflow.TransitionAsync(_editor.Survey, _reviewer, action, _qaHours);
+            if (id != SurveyId) return;
             if (updated is null)
             {
                 SetError(error!);
@@ -463,6 +506,7 @@
 
             _editor = updated;
             LoadKeyFindings();
+            StartReview(automatic: updated.Survey.StatusId == MultiCropSurveyStatus.InProgress);
             _qaHours = updated.Survey.QaHours;
             _success = true;
             _message = $"Survey moved to {updated.StatusName.ToLowerInvariant()}.";

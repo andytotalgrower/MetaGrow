@@ -1,0 +1,235 @@
+@using MetaGrow.Shared.Models
+@using MetaGrow.Shared.Services
+@using MetaGrow.Web.Services
+@implements IDisposable
+@inject MultiCropAiApiClient _api
+@inject IToastNotificationService _toasts
+
+@* Both views review one detached batch. Only explicit report acceptance saves immediately. *@
+@if (_saved)
+{
+    <span role="status">@(_error.Length > 0 ? _error : "Saved. Refreshing the report…")</span>
+}
+else if (OnReport)
+{
+    <SurveyReportDraft @key="_open" Session="Session" Busy="_working" Progress="@(_working ? Progress : _error)"
+                       OpenReview="Open" AcceptRequested="Accept" />
+}
+else
+{
+    <div class="suggestion-bar" role="status" aria-busy="@_working">
+        <DxButton Text="@(Session.Pending.Count > 0 ? $"Review suggestions ({Session.Pending.Count})" : "Suggestions")"
+                  IconCssClass="icon icon-ai" Click="Open" Enabled="@(!Busy && !_accepting)" />
+        @if (_working)
+        {
+            <DxWaitIndicator Visible="true" />
+            <span>@Progress</span>
+        }
+        else if (!Session.IsCurrent)
+        {
+            <span>Survey details or blocks changed. Review any accepted text before saving.</span>
+        }
+        else if (Session.ReviewForSave() is not null)
+        {
+            <strong>Accepted suggestions are unsaved. Review the fields below and save changes.</strong>
+        }
+        else if (Session.Pending.Count > 0)
+        {
+            <span>Drafts are separate from your report until you accept and save them.</span>
+        }
+        else if (Session.Batch is not null)
+        {
+            <span>No pending suggestions. Open Suggestions to check the evidence or regenerate.</span>
+        }
+        else
+        {
+            <span>Only empty fields are eligible. Your existing comments are kept.</span>
+        }
+    </div>
+}
+<DxToastProvider Name="MultiCropAiMessages" MaxToastCount="2" HorizontalAlignment="HorizontalAlignment.Right" StickToViewport="true" />
+<DxPopup @bind-Visible="_open" HeaderText="Review report suggestions" CssClass="multi-crop-ai-popup"
+         Width="900px" MaxWidth="calc(100vw - 2rem)" MaxHeight="calc(100dvh - 2rem)" Scrollable="true"
+         ShowFooter="true" CloseOnOutsideClick="false" CloseOnEscape="@(!_accepting)" ShowCloseButton="@(!_accepting)">
+    <HeaderContentTemplate>
+        <div class="suggestion-tools">
+            <strong>Review report suggestions</strong>
+            <DxButton Text="@(Session.Batch is null ? "Suggestions" : "Regenerate")" IconCssClass="icon icon-ai"
+                      Enabled="@CanRequest" Click="Generate" />
+            @* Banana has one section and always requires individual confirmation. *@
+            @if (!Session.IsBanana)
+            {
+                <DxButton Text="Accept all eligible observations" RenderStyle="ButtonRenderStyle.Info" IconCssClass="oi oi-check"
+                          Enabled="@(!Busy && !_working && Session.Select(null) is not null)" Click="@(() => Accept(null))" />
+            }
+        </div>
+    </HeaderContentTemplate>
+    <BodyContentTemplate>
+        <div class="suggestion-review">
+            @if (_working) { <AppLoadingPanel PositionTarget=".multi-crop-ai-popup" Text="@Progress" /> }
+            <div class="guidance">
+                <label for="crop-guidance">Agronomist guidance (optional)</label>
+                <DxMemo InputId="crop-guidance" @bind-Text="Session.Guidance" BindValueMode="BindValueMode.OnInput"
+                        ReadOnly="@_working" Rows="2" MaxLength="1500" NullText="Add confirmed priorities, disease checks or moisture observations." />
+                <small>Use Suggestions or Regenerate to include this guidance. Leave out customer details. Enter any products, rates and timing yourself.</small>
+            </div>
+            @if (_error.Length > 0) { <div class="review-note" role="alert">@_error</div> }
+            @if (!Session.IsCurrent)
+            {
+                <div class="review-note">Restore the saved survey date, agronomist and active blocks to use this review, or save your changes first.</div>
+            }
+            else if (Session.GuidanceChanged) { <div class="review-note">Regenerate to use the new guidance.</div> }
+            else if (Session.Available.Length == 0) { <div>There are no blank report sections left to fill.</div> }
+            @if (Session.Batch is { } batch)
+            {
+                @if (batch.HistoryNote is not null) { <small>@batch.HistoryNote</small> }
+                @if (batch.Checks.Count > 0)
+                {
+                    <div class="review-note"><strong>Check before QA</strong>
+                        <ul>@foreach (var check in batch.Checks) { <li>@check</li> }</ul>
+                    </div>
+                }
+                @foreach (var item in Session.Pending)
+                {
+                    var label = MultiCropAiRules.Label(item.Section);
+                    <section @key="item" class="suggestion">
+                        <div class="suggestion-tools">
+                            <label for="@($"proposal-{item.Section}")">@label</label>
+                            <DxButton Text="Accept" RenderStyle="ButtonRenderStyle.Info" SizeMode="SizeMode.Small"
+                                      Enabled="@(!Busy && !_working && Session.Select(item) is not null)" Click="@(() => Accept(item))" />
+                            <DxButton Text="Dismiss" RenderStyle="ButtonRenderStyle.Secondary" SizeMode="SizeMode.Small"
+                                      Enabled="@(!_working)" Click="@(() => Session.Dismiss(item))" />
+                        </div>
+                        @if (item.Confirm) { <small>Requires individual review. Check the wording and supporting facts.</small> }
+                        <DxMemo InputId="@($"proposal-{item.Section}")" @bind-Text="Session.Edits[item.Section]"
+                                BindValueMode="BindValueMode.OnInput" ReadOnly="@_working" Rows="4" />
+                        <details><summary>Supporting survey facts</summary>
+                            <ul>@foreach (var fact in item.Evidence) { <li>@fact</li> }</ul>
+                        </details>
+                    </section>
+                }
+                @if (batch.Model.Length > 0) { <small>Generated using @batch.Model. Confirm damage, sightings and severity against your notes.</small> }
+            }
+        </div>
+    </BodyContentTemplate>
+    <FooterContentTemplate>
+        <div class="suggestion-tools">
+            <span>@(OnReport ? "Accepting saves the selected wording to the report immediately." : "Acceptance fills empty fields. Save changes in the editor to update the report.")</span>
+            <DxButton Text="@(OnReport ? "Back to report" : "Back to editor")" Enabled="@(!_accepting)" Click="@(() => _open = false)" />
+        </div>
+    </FooterContentTemplate>
+</DxPopup>
+
+@code {
+    [Parameter, EditorRequired] public MultiCropAiReviewSession Session { get; set; } = default!;
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public bool ShowReview { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+    [Parameter] public EventCallback ReportSaved { get; set; }
+    private bool OnReport => ReportSaved.HasDelegate;
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _open, _working, _accepting, _disposed, _saved;
+    private string _error = "";
+    private bool CanRequest => !_working && !Busy && Session.Available.Length > 0;
+    private string Progress => !_accepting ? "Preparing report suggestions…" :
+        OnReport ? "Checking and saving suggestions…" : "Checking the latest survey…";
+
+    // Interactive render only. Page prerendering and normal rerenders cannot issue duplicate paid requests.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _open = ShowReview;
+        if (_api.Drafts.Find(Session) is { } cached)
+        {
+            await Run(false, async () =>
+            {
+                // A mobile reading can change without advancing the header timestamp. Before showing a
+                // carried draft, recheck its evidence and staff identity without another provider call.
+                var pending = cached.Batch.Proposals.Select(p => p.Section).Intersect(Session.Available).ToArray();
+                if (pending.Length > 0)
+                    await _api.Validate(Session.SurveyId, new([new(cached.Batch.Receipt, pending)]), _lifetime.Token, Session.IsBanana);
+                if (_disposed || Busy || !Session.IsCurrent) return;
+                Session.Guidance = cached.Guidance;
+                Session.Show(cached.Batch, Session.Request());
+            });
+        }
+        else if (Session.Automatic && CanRequest) await Generate();
+        else if (_open) StateHasChanged();
+    }
+
+    // The report toolbar and inline cards open the same detailed review without leaving the report.
+    public void Open()
+    {
+        if (_disposed || _saved || _accepting) return;
+        _open = true;
+        StateHasChanged();
+    }
+
+    private Task Generate() => Run(false, async () =>
+    {
+        if (!Session.IsCurrent || Session.Available.Length == 0) return;
+        var request = Session.Request();
+        var batch = await _api.Generate(Session.SurveyId, request, _lifetime.Token, Session.IsBanana);
+        if (_disposed || Busy || !Session.IsCurrent) return;
+        Session.Show(batch, request);
+        _api.Drafts.Remember(Session);
+        if (Session.Pending.Count > 0) Notify("Suggestions are ready for review.", ToastRenderStyle.Success);
+    });
+
+    private Task Accept(MultiCropAiProposal? item) => Run(true, async () =>
+    {
+        var selection = Session.Select(item);
+        if (selection is null) return;
+        if (OnReport)
+        {
+            var wording = selection.Sections.ToDictionary(s => s, s => Session.Edits[s].Trim());
+            var result = await _api.AcceptReport(Session.SurveyId, new(selection.Receipt, wording), Session.IsBanana);
+            if (_disposed) return;
+            _saved = true;
+            _open = false;
+            // A successful save changes the survey version. Only the server can renew remaining proposals.
+            _api.Drafts.Remember(Session, result, selection.Sections);
+            Notify("Accepted suggestions saved to the report.", ToastRenderStyle.Success);
+            try { await ReportSaved.InvokeAsync(); }
+            catch (Exception) { _error = "Saved. Reload the report to see the latest wording."; }
+            return;
+        }
+        await _api.Validate(Session.SurveyId, new([selection]), _lifetime.Token, Session.IsBanana);
+        if (_disposed || Busy) return;
+        var count = Session.Apply(selection);
+        if (count == 0) return;
+        await Changed.InvokeAsync();
+        Notify("Accepted into the editor. Save changes when ready.", ToastRenderStyle.Success);
+    });
+
+    private async Task Run(bool accepting, Func<Task> operation)
+    {
+        if (_working || Busy || _disposed || _saved) return;
+        _working = true; _accepting = accepting; _error = "";
+        StateHasChanged();
+        try { await operation(); }
+        catch (Exception error)
+        {
+            if (_disposed) return;
+            _error = error is InvalidOperationException ? error.Message : "Suggestions are unavailable. Retry or continue editing manually.";
+            Notify(_error, ToastRenderStyle.Danger);
+        }
+        finally
+        {
+            _working = _accepting = false;
+            if (!_disposed) StateHasChanged();
+        }
+    }
+
+    private void Notify(string text, ToastRenderStyle style) => _toasts.ShowToast(new ToastOptions
+    { ProviderName = "MultiCropAiMessages", Title = "Report suggestions", Text = text, RenderStyle = style });
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        if (!_saved) _api.Drafts.Remember(Session);
+        _disposed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}

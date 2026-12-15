@@ -1,0 +1,4 @@
+/* The card and acceptance controls share the soil draft scope. Keep survey evidence compact. */
+.key-action-draft ul { margin:.25rem 0; padding-left:1.25rem; overflow-wrap:anywhere; }
+.key-action-draft details { margin:.3rem 0; font-size:.85rem; }
+.key-action-draft summary { cursor:pointer; }

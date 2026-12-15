@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en-AU">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MetaGrow · Agronomist draft review</title>
+<style>{{CSS}}
+pre{font-size:13px;padding:10px;background:white}.card select{max-width:100%}
+</style></head>
+<body><main><header>
+<span>METAGROW &nbsp; / &nbsp; INTERNAL AGRONOMIST REVIEW</span>
+<h1>Which draft would you use?</h1>
+<p>Review each draft as the observations portion of a grower report. Check the important issue, location, supporting evidence and clarity. Leave management decisions out of your rating.</p></header>
+<div class="callout">Use the screened evidence in each survey. The draft order changes between surveys. Block codes such as [B1] refer only to this visit. Ratings stay in this tab until you download them. Closing or reloading clears unsaved ratings. Nothing is sent or added to a survey.</div>
+<div class="filters">
+<input id="query" type="search" placeholder="ID or crop" aria-label="Find ID or crop">
+<select id="group" aria-label="Sample"><option value="">All visits</option><option>New</option><option>Repeat</option></select>
+<select id="family" aria-label="Type"><option value="">Both types</option><option value="B">Banana</option><option value="M">Multi-crop</option></select>
+<button id="download" disabled>Download ratings CSV</button><span id="count" aria-live="polite">0 surveys rated</span></div>
+{{CASES}}
+</main><script>
+// This private review copy collects fixed choices only. No identifiers are restored and no service is contacted.
+const _cases=Array.from(document.querySelectorAll('details.case'))
+const _byId=id=>document.getElementById(id)
+function choices(card){return Array.from(card.querySelectorAll('select')).map(x=>x.value)}
+function filter(){
+ for(const card of _cases){
+  const category=_byId('group').value
+  const family=_byId('family').value
+  card.hidden=Boolean((category&&category!==card.dataset.group)||(family&&family!==card.dataset.family)||
+   !card.querySelector('summary').textContent.toLowerCase().includes(_byId('query').value.toLowerCase().trim()))
+ }
+}
+function refresh(){
+ let n=0
+ for(const card of _cases){
+  const values=choices(card)
+  const marks=values.filter(Boolean).length
+  if(marks)n++
+  card.querySelector('.right').textContent=marks===5?'Complete':marks?'In review':''
+ }
+ _byId('download').disabled=!n
+ _byId('count').textContent=n+' surveys with ratings'
+}
+for(const id of ['query','group','family']) _byId(id).addEventListener('input',filter)
+for(const card of _cases) card.addEventListener('change',refresh)
+_byId('download').onclick=()=>{
+ const rows=['survey_id,draft_A,draft_B,draft_C,preferred,concern']
+ for(const card of _cases){
+  const values=choices(card)
+  if(values.some(Boolean))rows.push([card.dataset.id,...values].join(','))
+ }
+ const url=URL.createObjectURL(new Blob([rows.join('\r\n')],{type:'text/csv;charset=utf-8'}))
+ const link=document.createElement('a')
+ link.href=url
+ link.download='metagrow-review.csv'
+ link.click()
+ setTimeout(()=>URL.revokeObjectURL(url),1000)
+}
+refresh()
+</script></body></html>

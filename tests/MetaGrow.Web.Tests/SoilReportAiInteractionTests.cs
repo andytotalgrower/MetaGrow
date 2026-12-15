@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Reflection;
 using System.Security.Claims;
 using DevExpress.Blazor;
+using Metagen.Shared.Services;
 using MetaGrow.Shared.Models;
 using MetaGrow.Web.Components.Pages;
 using MetaGrow.Web.Components.Shared;
@@ -25,6 +26,198 @@ namespace MetaGrow.Web.Tests;
 public sealed class SoilReportAiInteractionTests
 {
     private const BindingFlags _hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+
+    // Reuse the soil review's authenticated in-memory client and DevExpress renderer for the multi-crop popup.
+    [Fact]
+    public async Task Multi_crop_auto_draft_runs_once_after_interactive_render_and_acceptance_only_stages_text()
+    {
+        using var handler = new CropSuggestionsHandler();
+        var store = new ServerTokenStore(new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())), new EphemeralDataProtectionProvider());
+        await store.SetAsync("test-session", new("test-access", DateTime.UtcNow.AddMinutes(15), "test-refresh"));
+        var collection = new ServiceCollection().AddLogging();
+        collection.AddDevExpressBlazor();
+        collection.AddSingleton(new MultiCropAiApiClient(new ClientFactory(handler), new UserState(), new ApiTokenService(store, null!)));
+        collection.AddSingleton<NavigationManager, TestNavigation>();
+        collection.AddSingleton<IJSRuntime, NoJavaScript>();
+        collection.AddSingleton<IComponentActivator, CaptureComponents>();
+        await using var services = collection.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        var editor = new ApiModels.MultiCropSurveyEditorDto { Survey = new() { SurveyId = 10, StatusId = 10,
+            ModificationDate = new(2026, 12, 1), KeyFindings2 = "Existing finding" }, ActiveBlockIds = [1] };
+        var session = new MultiCropAiReviewSession(editor, true);
+        var root = await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<MultiCropAiSuggestions>(
+            ParameterView.FromDictionary(new Dictionary<string, object?> { ["Session"] = session, ["ShowReview"] = true })));
+        Assert.Empty(handler.Paths);
+        var capture = (CaptureComponents)services.GetRequiredService<IComponentActivator>();
+        Task Invoke(string method, object? argument) => renderer.Dispatcher.InvokeAsync(() =>
+            (Task)typeof(MultiCropAiSuggestions).GetMethod(method, _hidden)!.Invoke(capture.Crop, [argument])!);
+        await Invoke("OnAfterRenderAsync", true);
+        await Invoke("OnAfterRenderAsync", false);
+        Assert.Equal("/multi-crop/10/suggestions", Assert.Single(handler.Paths));
+        Assert.DoesNotContain(MultiCropSection.KeyFindings, handler.Request!.Sections);
+        Assert.Contains("Review suggestions (1)", await renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
+        Assert.Null(editor.Survey.PlantHealthComments);
+        await Invoke("Accept", null);
+        Assert.Equal(2, handler.Paths.Count);
+        Assert.Equal("/multi-crop/10/suggestions/validate", handler.Paths.Last());
+        Assert.Equal("Some fruit drop.", editor.Survey.PlantHealthComments);
+        Assert.Equal("Existing finding", editor.Survey.KeyFindings2);
+        Assert.Contains("unsaved", await renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
+    }
+
+    // Drive the rendered report controls through the real client with no network or survey database.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task Survey_report_edits_an_inline_draft_and_saves_only_the_selected_wording(bool banana, bool fromEditor)
+    {
+        using var handler = new CropSuggestionsHandler();
+        var store = new ServerTokenStore(new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())), new EphemeralDataProtectionProvider());
+        await store.SetAsync("test-session", new("test-access", DateTime.UtcNow.AddMinutes(15), "test-refresh"));
+        var collection = new ServiceCollection().AddLogging();
+        collection.AddDevExpressBlazor();
+        var api = DispatchProxy.Create<ITgsApiService, SurveyCore>();
+        var core = (SurveyCore)api;
+        core.ReadWording = () => handler.Accepted?.Wording.Values.Single();
+        collection.AddSingleton(api);
+        collection.AddSingleton<IReportPreferenceApiClient>(new SurveyReportParityTests.TestReportPreferences(ReportBranding.MetagenKey));
+        collection.AddSingleton(new SurveyWorkflowClient(null!, null!, null!, null!));
+        collection.AddSingleton(new ReportShareApiClient(null!, null!, null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<ReportShareApiClient>.Instance));
+        collection.AddSingleton(new MultiCropAiApiClient(new ClientFactory(handler), new UserState(), new ApiTokenService(store, null!)));
+        collection.AddSingleton<NavigationManager, TestNavigation>();
+        collection.AddSingleton<IJSRuntime, NoJavaScript>();
+        collection.AddSingleton<IComponentActivator, CaptureComponents>();
+        await using var services = collection.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        var capture = (CaptureComponents)services.GetRequiredService<IComponentActivator>();
+        var version = new DateTime(2026, 12, 1);
+        MultiCropAiReviewSession Session() => banana
+            ? new(new ApiModels.BananaSurveyEditorDto { Survey = new() { SurveyId = 10, StatusId = 10, ModificationDate = version },
+                Blocks = [new() { BlockId = 1, IsActive = true }] }, true)
+            : new(new ApiModels.MultiCropSurveyEditorDto { Survey = new() { SurveyId = 10, StatusId = 10, ModificationDate = version },
+                ActiveBlockIds = [1] }, true);
+        Task RenderInteractive() => renderer.Dispatcher.InvokeAsync(() =>
+            (Task)typeof(MultiCropAiSuggestions).GetMethod("OnAfterRenderAsync", _hidden)!.Invoke(capture.Crop, [true])!);
+        var section = banana ? MultiCropSection.Observations : MultiCropSection.PlantHealth;
+        var path = banana ? "/banana/10/suggestions" : "/multi-crop/10/suggestions";
+        var original = fromEditor ? "Updated in editor." : "Some fruit drop.";
+        if (fromEditor)
+        {
+            // Navigation disposes the previous page but keeps the signed-in circuit's API client.
+            var editor = Session();
+            await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<MultiCropAiSuggestions>(
+                ParameterView.FromDictionary(new Dictionary<string, object?> { ["Session"] = editor })));
+            await RenderInteractive();
+            editor.Edits[section] = original;
+            await renderer.Dispatcher.InvokeAsync(capture.Crop!.Dispose);
+            Assert.Equal(path, Assert.Single(handler.Paths));
+        }
+        var parameters = ParameterView.FromDictionary(new Dictionary<string, object?> { ["SurveyId"] = 10 });
+        var root = await renderer.Dispatcher.InvokeAsync(() => banana
+            ? renderer.RenderComponentAsync<BananaReport>(parameters)
+            : renderer.RenderComponentAsync<MultiCropReport>(parameters));
+        Task Click(string label) => renderer.Dispatcher.InvokeAsync(() =>
+            capture.Buttons.Last(b => b.Attributes is not null && b.Attributes.TryGetValue("aria-label", out var name) && name?.ToString() == label)
+                .Click.InvokeAsync(new MouseEventArgs()));
+        if (!fromEditor) Assert.Empty(handler.Paths);
+        Assert.Equal(1, core.Reads);
+        Assert.Contains("Review suggestions", await renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
+        // Static HTML never runs OnAfterRender. Simulate the interactive mount of the private report.
+        await renderer.Dispatcher.InvokeAsync(() => (Task)typeof(SurveyReportSuggestions)
+            .GetMethod("OnAfterRenderAsync", _hidden)!.Invoke(capture.Review, [true])!);
+        var session = capture.Crop!.Session;
+        await RenderInteractive();
+        Assert.Single(handler.Paths, p => p == path);
+        if (fromEditor) Assert.Equal(path + "/validate", handler.Paths.Last());
+        var html = await renderer.Dispatcher.InvokeAsync(root.ToHtmlString);
+        Assert.Contains("key-action-draft no-print", html);
+        Assert.Contains(original, html);
+        Assert.Contains("Supporting survey facts", html);
+        Assert.Equal(!banana, html.Contains("Accept all eligible observations"));
+        var label = banana ? "Observations" : "Plant health";
+        await Click($"Edit {label}");
+        await renderer.Dispatcher.InvokeAsync(() => capture.Wording!.TextChanged.InvokeAsync("Correction"));
+        Assert.Equal("Correction", session.Edits[section]);
+        await Click($"Cancel edit of {label}");
+        Assert.Equal(original, session.Edits[section]);
+        await Click($"Edit {label}");
+        await renderer.Dispatcher.InvokeAsync(() => capture.Wording!.TextChanged.InvokeAsync("Reviewed wording."));
+        Assert.Equal(fromEditor ? 2 : 1, handler.Paths.Count);
+        await Click($"Accept and save {label}");
+        Assert.Equal(2, core.Reads);
+        Assert.Contains("Reviewed wording.", await renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
+        Assert.Equal(path + "/report", handler.Paths.Last());
+        Assert.Equal("receipt", handler.Accepted!.Receipt);
+        Assert.Equal(new KeyValuePair<MultiCropSection, string>(section, "Reviewed wording."), Assert.Single(handler.Accepted.Wording));
+        Assert.Null(session.ReviewForSave());
+
+        // The editor for the saved version must not auto-generate the accepted suggestion again.
+        version = version.AddMinutes(1);
+        var next = Session();
+        await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<MultiCropAiSuggestions>(
+            ParameterView.FromDictionary(new Dictionary<string, object?> { ["Session"] = next })));
+        await RenderInteractive();
+        Assert.Equal(fromEditor ? 3 : 2, handler.Paths.Count);
+        Assert.Empty(next.Pending);
+    }
+
+    // Return saved report text only after the simulated API receives an explicit acceptance.
+    public class SurveyCore : DispatchProxy
+    {
+        public Func<string?> ReadWording { get; set; } = () => null;
+        public int Reads { get; private set; }
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            Assert.Equal(10, args![0]);
+            var text = ReadWording();
+            var version = new DateTime(2026, 12, 1).AddMinutes(text is null ? 0 : 1);
+            switch (method!.Name)
+            {
+                case nameof(ITgsApiService.GetBananaOnlineReport):
+                    Reads++;
+                    return Task.FromResult(new ApiModels.BananaOnlineReportDto { SurveyId = 10, StatusId = 10,
+                        ModificationDate = version, Comments = text is null ? [] : [new() { Title = "Observations", Text = text }] });
+                case nameof(ITgsApiService.GetMultiCropOnlineReport):
+                    Reads++;
+                    return Task.FromResult(new ApiModels.MultiCropOnlineReportDto { SurveyId = 10, StatusId = 10,
+                        ModificationDate = version, Comments = text is null ? [] : [new() { Title = "Plant health", Text = text }] });
+                case nameof(ITgsApiService.GetBananaSurveyEditor):
+                    return Task.FromResult(new ApiModels.BananaSurveyEditorDto { Survey = new() { SurveyId = 10, StatusId = 10,
+                        ModificationDate = version, Comments1 = text }, Blocks = [new() { BlockId = 1, IsActive = true }] });
+                case nameof(ITgsApiService.GetMultiCropSurveyEditor):
+                    return Task.FromResult(new ApiModels.MultiCropSurveyEditorDto { Survey = new() { SurveyId = 10, StatusId = 10,
+                        ModificationDate = version, PlantHealthComments = text }, ActiveBlockIds = [1] });
+                default: throw new NotSupportedException(method.Name);
+            }
+        }
+    }
+
+    private sealed class CropSuggestionsHandler : HttpMessageHandler
+    {
+        public List<string> Paths { get; } = [];
+        public MultiCropAiRequest? Request { get; private set; }
+        public SurveyReportAcceptance? Accepted { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.Equal("test-access", request.Headers.Authorization?.Parameter);
+            Paths.Add(request.RequestUri!.AbsolutePath);
+            if (request.Method == HttpMethod.Put)
+            {
+                Accepted = await request.Content!.ReadFromJsonAsync<SurveyReportAcceptance>(token);
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new SurveyReportAcceptanceResult(new DateTime(2026, 12, 1).AddMinutes(1))) };
+            }
+            Assert.Equal(HttpMethod.Post, request.Method);
+            if (Paths.Count == 2) return new(HttpStatusCode.OK) { Content = JsonContent.Create(true) };
+            Request = await request.Content!.ReadFromJsonAsync<MultiCropAiRequest>(token);
+            var banana = request.RequestUri.AbsolutePath.StartsWith("/banana/");
+            var batch = new MultiCropAiBatch("receipt", "synthetic",
+                [new(banana ? MultiCropSection.Observations : MultiCropSection.PlantHealth, "Some fruit drop.", ["Plant 1"], banana)], []);
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(batch) };
+        }
+    }
 
     [Fact]
     public void Edit_opens_a_detached_copy_of_the_existing_actions()
@@ -161,6 +354,8 @@ public sealed class SoilReportAiInteractionTests
         private readonly List<DxButton> _buttons = [];
         public IReadOnlyList<DxButton> Buttons => _buttons;
         public SoilReportAiActions? Actions { get; private set; }
+        public MultiCropAiSuggestions? Crop { get; private set; }
+        public SurveyReportSuggestions? Review { get; private set; }
         public DxCheckBox<bool>? LastBlockCheckBox { get; private set; }
         public DxMemo? Wording { get; private set; }
         public DxComboBox<BiologicalProductChoice, string>? Products { get; private set; }
@@ -170,6 +365,8 @@ public sealed class SoilReportAiInteractionTests
             var component = (IComponent)Activator.CreateInstance(componentType)!;
             if (component is DxButton button) _buttons.Add(button);
             if (component is SoilReportAiActions actions) Actions = actions;
+            if (component is MultiCropAiSuggestions crop) Crop = crop;
+            if (component is SurveyReportSuggestions review) Review = review;
             if (component is DxCheckBox<bool> checkbox) LastBlockCheckBox = checkbox;
             if (component is DxMemo memo) Wording = memo;
             if (component is DxComboBox<BiologicalProductChoice, string> products) Products = products;

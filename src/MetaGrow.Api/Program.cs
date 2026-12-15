@@ -5,6 +5,7 @@ using MetaGrow.Api.Data;
 using MetaGrow.Api.Services;
 using MetaGrow.Api.Services.ReportReminders;
 using MetaGrow.Api.Services.ProductReferences;
+using MetaGrow.Api.Services.Surveys;
 using MetaGrow.Api.Models;
 using Metagen.Shared.Services;
 using Metagen.Shared.Configuration;
@@ -108,6 +109,12 @@ builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportDefinitio
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportService>();
 // Keep the credential and reusable SDK client on the API server; report suggestions use existing revision storage.
 builder.Services.AddSingleton<OpenAiResponseService>();
+// Share the existing provider client. Each editor checks eligibility and validates its own evidence.
+builder.Services.AddSingleton<IOpenAiResponseService>(services => services.GetRequiredService<OpenAiResponseService>());
+builder.Services.AddScoped<MetaGrow.Api.Services.MultiCrop.MultiCropAiService>();
+// Both survey editors resolve the verified snapshot without waiting for the scheduled rebuild.
+builder.Services.AddSingleton<SurveyObservationHistory>();
+builder.Services.AddScoped<BananaAiService>();
 builder.Services.AddSingleton<MetaGrow.Api.Services.SoilReports.SoilReportAiReceipts>();
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportAiActions>();
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportAiRateGrouping>();
@@ -156,6 +163,11 @@ builder.Services.AddSingleton(libraryStore);
 builder.Services.AddScoped<ILibraryInputs, LibraryInputs>();
 builder.Services.AddScoped<ProductLibraryService>();
 builder.Services.AddHostedService<ProductLibraryWorker>();
+// No staff session, survey editor or AI provider is used by this daily refresh.
+builder.Services.AddSingleton<SurveyKnowledgeStore>();
+builder.Services.AddSingleton<ISurveyKnowledgeSource, SurveyKnowledgeSource>();
+builder.Services.AddSingleton<ISurveyKnowledgeBuilder, SurveyKnowledgeBuilder>();
+builder.Services.AddHostedService<SurveyKnowledgeWorker>();
 // A Graph download redirect carries a short-lived URL. Follow it explicitly without bearer credentials or URL logging.
 builder.Services.AddHttpClient("CropGuideGraph").RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });

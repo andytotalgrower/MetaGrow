@@ -1,0 +1,83 @@
+@using ApiModels
+@using Metagen.Shared.Services
+@using MetaGrow.Web.Services
+@implements IDisposable
+@inject ITgsApiService _core
+
+@* Only an interactive, private In Progress report mounts this review. No provider traffic during prerender. *@
+@if (_loading)
+{
+    <div class="d-flex align-items-center gap-2" role="status">
+        <DxWaitIndicator Visible="true" /> Checking for blank report sections…
+    </div>
+}
+else if (_error is not null)
+{
+    <div class="d-flex align-items-center gap-2" role="status">
+        <span>@_error</span>
+        <DxButton Text="Retry" SizeMode="SizeMode.Small" RenderStyle="ButtonRenderStyle.Secondary" Click="Load" />
+    </div>
+}
+else if (_session is not null)
+{
+    <MultiCropAiSuggestions @key="_session" @ref="_suggestions" Session="_session" ShowReview="_showReview"
+                            ReportSaved="Saved" />
+}
+
+@code {
+    [Parameter] public int SurveyId { get; set; }
+    [Parameter] public DateTime Version { get; set; }
+    [Parameter] public bool Banana { get; set; }
+    [Parameter, EditorRequired] public EventCallback Saved { get; set; }
+    private MultiCropAiSuggestions? _suggestions;
+    private MultiCropAiReviewSession? _session;
+    private bool _loading = true, _disposed, _showReview;
+    private string? _error;
+
+    public async Task Open()
+    {
+        if (_disposed) return;
+        _showReview = true;
+        if (_error is not null) await Load();
+        _suggestions?.Open();
+    }
+
+    protected override Task OnAfterRenderAsync(bool firstRender) => firstRender ? Load() : Task.CompletedTask;
+
+    private async Task Load()
+    {
+        if (_disposed) return;
+        _loading = true;
+        _error = null;
+        StateHasChanged();
+        try
+        {
+            // Rendered reports flatten legacy fields. Use the editor's precise blank-field and coverage rules.
+            if (Banana)
+            {
+                var editor = await _core.GetBananaSurveyEditor(SurveyId);
+                if (!_disposed && Matches(editor?.Survey)) _session = new(editor!, true);
+            }
+            else
+            {
+                var editor = await _core.GetMultiCropSurveyEditor(SurveyId);
+                if (!_disposed && Matches(editor?.Survey)) _session = new(editor!, true);
+            }
+            if (_session is null) _error = "Reload the report to review the current survey.";
+        }
+        catch (Exception)
+        {
+            _error = "Suggestions are unavailable. You can still edit the survey.";
+        }
+        finally
+        {
+            _loading = false;
+            if (!_disposed) StateHasChanged();
+        }
+    }
+
+    private bool Matches(GenericSurvey? survey) => survey?.SurveyId == SurveyId && SurveyId > 0 &&
+        survey.StatusId == MultiCropSurveyStatus.InProgress && survey.ModificationDate == Version;
+
+    public void Dispose() => _disposed = true;
+}

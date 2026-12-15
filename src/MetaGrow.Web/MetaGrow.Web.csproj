@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
+    <!-- Use one scoped set of card and button styles for the soil and survey report drafts. -->
+    <None Update="Components/Shared/SoilReportKeyActionDraft.razor.css;Components/Shared/SurveyReportDraft.razor.css" CssScope="b-report-draft" />
     <Compile Include="..\ServerShared\TgsApiConnection.cs" Link="Services\TgsApiConnection.cs" />
     <PackageReference Include="DevExpress.Blazor" Version="26.1.*" />
     <PackageReference Include="Microsoft.Extensions.Caching.SqlServer" Version="10.0.14" />

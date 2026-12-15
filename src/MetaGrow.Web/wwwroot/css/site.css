@@ -340,6 +340,8 @@ body.mantine-dark .account-settings-content .email-status-pill.is-pending {
         overflow: visible;
     }
 
+    /* DevExpress renders the review popup outside the report's non-printing container. */
+    .multi-crop-ai-popup,
     .navigation-drawer > .dxbl-drawer-panel,
     .nav-buttons-container,
     #blazor-error-ui {

@@ -72,6 +72,8 @@ builder.Services.AddScoped<SoilReportSectionPreferenceApiClient>();
 builder.Services.AddScoped<SoilReportDefinitionApiClient>();
 builder.Services.AddScoped<ProductLibraryApiClient>();
 builder.Services.AddScoped<SoilReportApiClient>();
+// Multi-crop drafts use the same authenticated MetaGrow API client configuration as soil reviews.
+builder.Services.AddScoped<MultiCropAiApiClient>();
 builder.Services.AddScoped<PropertyDeletionApiClient>();
 builder.Services.AddScoped<PropertyMergeApiClient>();
 builder.Services.AddScoped<BlockMergeApiClient>();

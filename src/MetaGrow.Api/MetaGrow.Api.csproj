@@ -37,6 +37,11 @@
     <InternalsVisibleTo Include="MetaGrow.Api.Tests" />
     <None Remove="App_Data\ProductLibrary\**" />
     <None Update="App_Data\References\SoilRecommendations.sqlite" CopyToOutputDirectory="Never" CopyToPublishDirectory="Always" />
+    <!-- Only the prose-free projection may leave the workstation. In particular, exclude current.json. -->
+    <Content Remove="App_Data\References\SurveyCurrent\**;Services\Surveys\SurveyTopics.json" />
+    <None Remove="App_Data\References\SurveyCurrent\**" />
+    <EmbeddedResource Include="Services/Surveys/SurveyTopics.json" LogicalName="MetaGrow.SurveyTopics.json" />
+    <None Update="App_Data\References\SurveyObservations.sqlite" CopyToOutputDirectory="Never" CopyToPublishDirectory="Always" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -48,5 +53,7 @@
 
   <!-- Preserve read-only output while allowing a later publish to replace an older library. -->
   <Import Project="Build\HistoricalRecommendations.Publish.targets" />
+  <!-- The scheduled refresh uses the same local builder as the offline verification suite. -->
+  <Import Project="Build\SurveyKnowledge.targets" />
 
 </Project>

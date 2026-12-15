@@ -1,13 +1,14 @@
 <div class="bullet-fields">
     <div>
         <label for="@InputId">@(ShowSecond ? $"{Label} 1" : Label)</label>
-        <DxMemo InputId="@InputId" Text="@First" TextChanged="@FirstChanged" Rows="@Rows" aria-describedby="@HintId" />
+        @* A pending AI review must see the latest keystroke, even before the memo loses focus. *@
+        <DxMemo InputId="@InputId" Text="@First" TextChanged="@FirstChanged" BindValueMode="BindValueMode.OnInput" ReadOnly="@ReadOnly" Rows="@Rows" aria-describedby="@HintId" />
     </div>
     @if (ShowSecond)
     {
         <div>
             <label for="@(InputId + "-2")">@Label 2</label>
-            <DxMemo InputId="@(InputId + "-2")" Text="@Second" TextChanged="@SecondChanged" Rows="@Rows" aria-describedby="@HintId" />
+            <DxMemo InputId="@(InputId + "-2")" Text="@Second" TextChanged="@SecondChanged" BindValueMode="BindValueMode.OnInput" ReadOnly="@ReadOnly" Rows="@Rows" aria-describedby="@HintId" />
         </div>
     }
 </div>
@@ -17,6 +18,7 @@
     [Parameter, EditorRequired] public string InputId { get; set; } = "";
     [Parameter, EditorRequired] public string Label { get; set; } = "";
     [Parameter] public int Rows { get; set; } = 5;
+    [Parameter] public bool ReadOnly { get; set; }
     [Parameter] public string? First { get; set; }
     [Parameter] public EventCallback<string?> FirstChanged { get; set; }
     [Parameter] public string? Second { get; set; }

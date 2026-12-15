@@ -27,6 +27,51 @@ namespace MetaGrow.Web.Tests;
 
 public class SurveyReportParityTests
 {
+    // Both the toolbar and the interactive draft belong only on a private, editable report.
+    [Theory]
+    [InlineData(10, false, false, true)]
+    [InlineData(10, false, true, false)]
+    [InlineData(10, true, false, false)]
+    [InlineData(0, false, false, false)]
+    [InlineData(20, false, false, false)]
+    [InlineData(30, false, false, false)]
+    [InlineData(100, false, false, false)]
+    public async Task Survey_suggestions_are_private_and_in_progress_only(int status, bool shared, bool print, bool expected)
+    {
+        var html = await RenderParameters<MultiCropReport>(new()
+        {
+            ["Report"] = new MultiCropOnlineReportDto { SurveyId = 31, StatusId = status },
+            ["Shared"] = shared
+        }, new TestReportPreferences(ReportBranding.MetagenKey), print: print);
+        var banana = await RenderParameters<BananaReport>(new()
+        {
+            ["Report"] = new BananaOnlineReportDto { SurveyId = 31, StatusId = status },
+            ["Shared"] = shared
+        }, new TestReportPreferences(ReportBranding.MetagenKey), print: print);
+        foreach (var report in new[] { html, banana })
+        {
+            Assert.Equal(expected, report.Contains("Review suggestions"));
+            Assert.Equal(expected, report.Contains("AI report suggestions"));
+        }
+    }
+
+    [Fact]
+    public async Task Reports_without_blank_sections_do_not_start_a_review()
+    {
+        var banana = await RenderParameters<BananaReport>(new()
+        {
+            ["Report"] = new BananaOnlineReportDto { SurveyId = 31, StatusId = 10,
+                Comments = [new() { Title = "Additional comments", Text = "Already reviewed." }] }
+        }, new TestReportPreferences(ReportBranding.MetagenKey));
+        var multi = await RenderParameters<MultiCropReport>(new()
+        {
+            ["Report"] = new MultiCropOnlineReportDto { SurveyId = 31, StatusId = 10, KeyFindings = ["Existing finding"],
+                Comments = [new() { Text = "A" }, new() { Text = "B" }, new() { Text = "C" }, new() { Text = "D" }] }
+        }, new TestReportPreferences(ReportBranding.MetagenKey));
+        Assert.DoesNotContain("Review suggestions", banana);
+        Assert.DoesNotContain("Review suggestions", multi);
+    }
+
     [Theory]
     [InlineData(null, false)]
     [InlineData("  ", false)]
@@ -834,9 +879,22 @@ public class SurveyReportParityTests
     private static Task<string> Render<T>(object report) where T : IComponent =>
         RenderParameters<T>(new() { ["Report"] = report, ["Shared"] = true });
 
-    private static async Task<string> RenderParameters<T>(Dictionary<string, object?> parameters, IReportPreferenceApiClient? preferences = null, ITgsApiService? api = null) where T : IComponent
+    // Print is supplied from the route query, not a direct component parameter.
+    private sealed class PrintActivator(IServiceProvider _services) : IComponentActivator
+    {
+        public IComponent CreateInstance(Type type)
+        {
+            var component = (IComponent)ActivatorUtilities.CreateInstance(_services, type);
+            if (component is MultiCropReport report) report.Print = true;
+            if (component is BananaReport banana) banana.Print = true;
+            return component;
+        }
+    }
+
+    private static async Task<string> RenderParameters<T>(Dictionary<string, object?> parameters, IReportPreferenceApiClient? preferences = null, ITgsApiService? api = null, bool print = false) where T : IComponent
     {
         var collection = new ServiceCollection().AddLogging();
+        if (print) collection.AddSingleton<IComponentActivator, PrintActivator>();
         collection.AddDevExpressBlazor();
         collection.AddSingleton(api ?? DispatchProxy.Create<ITgsApiService, EmptyProxy>());
         collection.AddSingleton<IJSRuntime, NoJavaScript>();
@@ -854,7 +912,7 @@ public class SurveyReportParityTests
             return output.ToHtmlString();
         });
     }
-    private sealed class TestReportPreferences(string _brand) : IReportPreferenceApiClient
+    internal sealed class TestReportPreferences(string _brand) : IReportPreferenceApiClient
     {
         public int ReadCount { get; private set; }
         public Task<string> GetAsync() { ReadCount++; return Task.FromResult(_brand); }

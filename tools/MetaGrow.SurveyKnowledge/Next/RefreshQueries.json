@@ -1,0 +1,54 @@
+[
+  {
+    "Label": "B",
+    "Query": "SELECT v.VisitId id,v.PropertyId farm,v.StaffId staff,CONVERT(char(10),v.VisitDate,23) dt,\n CONVERT(varchar(23),v.ModificationDate,121) ver,'Banana' crop,0 app\nFROM dbo.TgsVisit v WHERE v.ReportStatusId=100 AND v.VisitDate<@cutoff AND v.ModificationDate IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.TgsVisitKeyFinding k WHERE k.VisitId=v.VisitId AND LEN(CONVERT(nvarchar(max),k.KeyFinding))>1) ORDER BY v.VisitId"
+  },
+  {
+    "Label": "M",
+    "Query": "SELECT f.FarmSurveyId id,f.PropertyId farm,f.StaffId staff,CONVERT(char(10),f.FarmSurveyDate,23) dt,\n CONVERT(varchar(23),COALESCE(f.ModificationDate,f.CreationDate),121) ver,c.Description crop,f.ApplicationId app\nFROM dbo.TgsFarmSurvey f JOIN dbo.TgsCropType c ON c.CropTypeId=f.CropTypeId WHERE f.ReportStatusId=100 AND f.FarmSurveyDate<@cutoff AND LEN(CONCAT(f.KeyFindings1,f.KeyFindings2,f.PlantHealthComments,f.BeneficialPestComments,f.DiseaseComments,f.SoilMoistureComments))>1 ORDER BY f.FarmSurveyId"
+  },
+  {
+    "Label": "Mprose",
+    "Query": "SELECT f.FarmSurveyId id,CONCAT(f.KeyFindings1,CHAR(10),f.KeyFindings2) K,f.PlantHealthComments H,\n f.BeneficialPestComments P,f.DiseaseComments D,f.SoilMoistureComments S,\n CASE WHEN f.StaffId=3017 AND EXISTS (\n SELECT 1 FROM dbo.TgsFarmSurveyAudit a WHERE a.FarmSurveyId=f.FarmSurveyId\n AND a.ReportStatusId IN (10,20,30) AND a.ModifiedBy IN ('anthony@totalgrower.com.au','anthony@metagen.com.au')\n AND COALESCE(a.ModificationDate,a.CreationDate)<=COALESCE(f.ModificationDate,f.CreationDate)\n AND COALESCE(CONVERT(nvarchar(max),a.KeyFindings1),'')=COALESCE(CONVERT(nvarchar(max),f.KeyFindings1),'')\n AND COALESCE(CONVERT(nvarchar(max),a.KeyFindings2),'')=COALESCE(CONVERT(nvarchar(max),f.KeyFindings2),'')\n AND COALESCE(CONVERT(nvarchar(max),a.PlantHealthComments),'')=COALESCE(CONVERT(nvarchar(max),f.PlantHealthComments),'')\n AND COALESCE(CONVERT(nvarchar(max),a.BeneficialPestComments),'')=COALESCE(CONVERT(nvarchar(max),f.BeneficialPestComments),'')\n AND COALESCE(CONVERT(nvarchar(max),a.DiseaseComments),'')=COALESCE(CONVERT(nvarchar(max),f.DiseaseComments),'')\n AND COALESCE(CONVERT(nvarchar(max),a.SoilMoistureComments),'')=COALESCE(CONVERT(nvarchar(max),f.SoilMoistureComments),'')\n ) THEN 1 ELSE 0 END preferred\nFROM dbo.TgsFarmSurvey f WHERE f.ReportStatusId=100 AND f.FarmSurveyDate<@cutoff AND LEN(CONCAT(f.KeyFindings1,f.KeyFindings2,f.PlantHealthComments,f.BeneficialPestComments,f.DiseaseComments,f.SoilMoistureComments))>1 ORDER BY f.FarmSurveyId"
+  },
+  {
+    "Label": "Bprose",
+    "Query": "SELECT v.VisitId id,k.KeyFinding K FROM dbo.TgsVisit v JOIN dbo.TgsVisitKeyFinding k ON v.VisitId=k.VisitId\nWHERE v.ReportStatusId=100 AND v.VisitDate<@cutoff AND v.ModificationDate IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.TgsVisitKeyFinding k WHERE k.VisitId=v.VisitId AND LEN(CONVERT(nvarchar(max),k.KeyFinding))>1) ORDER BY v.VisitId,k.SequenceNo,k.KeyFindingId"
+  },
+  {
+    "Label": "Bcomments",
+    "Query": "SELECT v.VisitId id,CONCAT(v.VisitComments,CHAR(10),v.VisitNb) C FROM dbo.TgsVisit v WHERE v.ReportStatusId=100 AND v.VisitDate<@cutoff AND v.ModificationDate IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.TgsVisitKeyFinding k WHERE k.VisitId=v.VisitId AND LEN(CONVERT(nvarchar(max),k.KeyFinding))>1) ORDER BY v.VisitId"
+  },
+  {
+    "Label": "Mnotes",
+    "Query": "SELECT f.FarmSurveyId id,p.CropBlockId b,p.PlantNo plant,p.Comments note,'caption' kind\n FROM dbo.TgsFarmSurvey f JOIN dbo.TgsFarmSurveyPhoto p ON f.FarmSurveyId=p.FarmSurveyId\n WHERE f.ReportStatusId=100 AND f.FarmSurveyDate<@cutoff AND LEN(CONCAT(f.KeyFindings1,f.KeyFindings2,f.PlantHealthComments,f.BeneficialPestComments,f.DiseaseComments,f.SoilMoistureComments))>1 AND LEN(CONVERT(nvarchar(max),p.Comments))>1 ORDER BY f.FarmSurveyId,p.PhotoId"
+  },
+  {
+    "Label": "Mplant",
+    "Query": "SELECT f.FarmSurveyId id,p.CropBlockId b,p.PlantNo plant,p.Comments note,'note' kind\n FROM dbo.TgsFarmSurvey f JOIN dbo.TgsFarmSurveyComment p ON f.FarmSurveyId=p.FarmSurveyId\n WHERE f.ReportStatusId=100 AND f.FarmSurveyDate<@cutoff AND LEN(CONCAT(f.KeyFindings1,f.KeyFindings2,f.PlantHealthComments,f.BeneficialPestComments,f.DiseaseComments,f.SoilMoistureComments))>1 AND LEN(CONVERT(nvarchar(max),p.Comments))>1 ORDER BY f.FarmSurveyId,p.FarmSurveyCommentId"
+  },
+  {
+    "Label": "Bnotes",
+    "Query": "SELECT v.VisitId id,p.BlockId b,p.PlantNo plant,p.Comments note,'caption' kind\n FROM dbo.TgsVisit v JOIN dbo.TgsVisitPhoto p ON v.VisitId=p.VisitId\n WHERE v.ReportStatusId=100 AND v.VisitDate<@cutoff AND v.ModificationDate IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.TgsVisitKeyFinding k WHERE k.VisitId=v.VisitId AND LEN(CONVERT(nvarchar(max),k.KeyFinding))>1) AND LEN(CONVERT(nvarchar(max),p.Comments))>1 ORDER BY v.VisitId,p.PhotoId"
+  },
+  {
+    "Label": "Bplant",
+    "Query": "SELECT v.VisitId id,p.BlockId b,p.PlantNo plant,p.Notes note,'note' kind\n FROM dbo.TgsVisit v JOIN dbo.TgsLeaf p ON v.VisitId=p.VisitId\n WHERE v.ReportStatusId=100 AND v.VisitDate<@cutoff AND v.ModificationDate IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.TgsVisitKeyFinding k WHERE k.VisitId=v.VisitId AND LEN(CONVERT(nvarchar(max),k.KeyFinding))>1) AND LEN(CONVERT(nvarchar(max),p.Notes))>1 ORDER BY v.VisitId,p.LeafId"
+  },
+  {
+    "Label": "Bfields",
+    "Query": "SELECT v.VisitId id,l.BlockId b,l.PlantNo plant,r.Rating rating,s.LER ler,s.SE se,s.YSLpc ypc,s.BPLpc bpc,\n l.StemDecay stem,l.RustThrips rt,l.RedSpider mite,l.Speckle speck,l.SoilMoisture moisture,l.Production prod,\n l.ThirdTopHand topHand,l.SecondBottomHand bottomHand,l.ScabMothBunch scab,l.BorerTunnelling tunnel,\n l.BorerLiveLarvae larvae,l.BorerFalloutDamage fallout,l.NematodeDamageOnRoots roots\nFROM dbo.TgsVisit v JOIN dbo.TgsLeaf l ON l.VisitId=v.VisitId AND l.PropertyId=v.PropertyId\nLEFT JOIN dbo.TgsBlockSum s ON s.VisitId=v.VisitId AND s.BlockId=l.BlockId AND s.PropertyId=v.PropertyId\nLEFT JOIN dbo.TgsBlockRating r ON r.VisitId=v.VisitId AND r.BlockId=l.BlockId\nWHERE v.ReportStatusId=100 AND v.VisitDate<@cutoff AND v.ModificationDate IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.TgsVisitKeyFinding k WHERE k.VisitId=v.VisitId AND LEN(CONVERT(nvarchar(max),k.KeyFinding))>1) AND NOT EXISTS (SELECT 1 FROM dbo.TgsVisitPlantBlock x WHERE x.VisitId=v.VisitId AND x.BlockId=l.BlockId)\nORDER BY v.VisitId,l.BlockId,l.PlantNo,l.LeafId"
+  },
+  {
+    "Label": "Mfields",
+    "Query": "WITH readings AS (\n SELECT f.FarmSurveyId id,s.CropBlockId b,v.ApplicationParameterId param,c.CollectionParameterName label,g.GroupCode grp,\n v.ValueNumeric x,v.PlantNo plant,MAX(v.PlantNo) OVER(PARTITION BY f.FarmSurveyId,s.CropBlockId,v.ApplicationParameterId) lastplant,\n c.MaxValue mx,c.CollectionParameterCalculationId calc,b.NoPlants plants,CONVERT(int,b.IsActive) activeBlock\n FROM dbo.TgsFarmSurvey f JOIN dbo.TgsFarmSurveyBlock s ON s.FarmSurveyId=f.FarmSurveyId\n JOIN dbo.TgsCropBlock b ON b.CropBlockId=s.CropBlockId\n JOIN dbo.TgsFarmSurveyValue v ON v.FarmSurveyId=s.FarmSurveyId AND v.CropBlockId=s.CropBlockId\n JOIN dbo.TgsApplicationParameter p ON p.ApplicationParameterId=v.ApplicationParameterId\n JOIN dbo.TgsCollectionParameter c ON c.CollectionParameterId=p.CollectionParameterId\n JOIN dbo.TgsApplicationGroup g ON g.ApplicationGroupId=p.ApplicationGroupId AND g.ApplicationId=f.ApplicationId\n WHERE f.ReportStatusId=100 AND f.FarmSurveyDate<@cutoff AND LEN(CONCAT(f.KeyFindings1,f.KeyFindings2,f.PlantHealthComments,f.BeneficialPestComments,f.DiseaseComments,f.SoilMoistureComments))>1)\nSELECT id,b,label,grp,param,MAX(plants) plants,COUNT(DISTINCT plant) n,\n CASE WHEN MAX(activeBlock)=0 THEN NULL\n WHEN grp='GRO' THEN dbo.TgsGetMultiCropSurveyValueGrowth(MAX(calc),MAX(mx),MAX(x),1)\n ELSE dbo.TgsGetMultiCropSurveyValue(MAX(calc),MAX(plants),MAX(mx),SUM(x),COUNT(*)) END score\n FROM readings WHERE x>0 AND (grp<>'GRO' OR plant=lastplant)\n GROUP BY id,b,label,grp,param ORDER BY id,b,label,grp,param"
+  },
+  {
+    "Label": "Bcheck",
+    "Query": "SELECT v.VisitId id,v.PropertyId farm,v.StaffId staff,CONVERT(char(10),v.VisitDate,23) dt,\n CONVERT(varchar(23),v.ModificationDate,121) ver,'Banana' crop,0 app\nFROM dbo.TgsVisit v WHERE v.ReportStatusId=100 AND v.VisitDate<@cutoff AND v.ModificationDate IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.TgsVisitKeyFinding k WHERE k.VisitId=v.VisitId AND LEN(CONVERT(nvarchar(max),k.KeyFinding))>1) ORDER BY v.VisitId"
+  },
+  {
+    "Label": "Mcheck",
+    "Query": "SELECT f.FarmSurveyId id,f.PropertyId farm,f.StaffId staff,CONVERT(char(10),f.FarmSurveyDate,23) dt,\n CONVERT(varchar(23),COALESCE(f.ModificationDate,f.CreationDate),121) ver,c.Description crop,f.ApplicationId app\nFROM dbo.TgsFarmSurvey f JOIN dbo.TgsCropType c ON c.CropTypeId=f.CropTypeId WHERE f.ReportStatusId=100 AND f.FarmSurveyDate<@cutoff AND LEN(CONCAT(f.KeyFindings1,f.KeyFindings2,f.PlantHealthComments,f.BeneficialPestComments,f.DiseaseComments,f.SoilMoistureComments))>1 ORDER BY f.FarmSurveyId"
+  }
+]

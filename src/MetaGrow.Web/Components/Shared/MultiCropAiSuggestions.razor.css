@@ -1,0 +1,13 @@
+/* Keep review tools visible on narrow screens and separate from the report's editable text. */
+.suggestion-bar, .suggestion-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.suggestion-bar { margin-top: .8rem; padding: .75rem; border-radius: .5rem; background: var(--mg-info-surface); font-size: .9rem; }
+.suggestion-tools > :first-child { flex: 1 1 14rem; }
+.suggestion-review, .guidance, .suggestion { display: grid; gap: .75rem; min-width: 0; }
+.suggestion, .review-note { padding: 1rem; border-radius: .55rem; overflow-wrap: anywhere; }
+.suggestion { border: 1px solid var(--dxds-color-border-neutral-subdued-rest); }
+.review-note { background: var(--mg-warning-surface); color: var(--mg-warning-text); }
+.suggestion-review label { font-weight: 650; }
+.suggestion-review summary { color: var(--mg-link); cursor: pointer; }
+.suggestion-review ul { margin: .5rem 0 0; padding-left: 1.2rem; }
+.suggestion-review small { color: var(--dxds-color-content-neutral-subdued-rest); }
+.suggestion-review ::deep .dxbl-memo { width: 100%; }

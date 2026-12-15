@@ -40,6 +40,11 @@
                           aria-label="Back to surveys" title="Back to surveys" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToSurveys" />
                 <DxButton IconCssClass="oi oi-pencil" SizeMode="SizeMode.Small" CssClass="mg-grid-icon-button"
                           aria-label="Edit survey" title="Edit survey" RenderStyle="ButtonRenderStyle.Secondary" Click="EditSurvey" />
+                @if (CanReviewSuggestions)
+                {
+                    <DxButton Text="Review suggestions" IconCssClass="icon icon-ai" SizeMode="SizeMode.Small"
+                              RenderStyle="ButtonRenderStyle.Secondary" Click="ReviewSuggestions" />
+                }
                 @* The photo gallery stays available after delivery, but its editing toolbar is closed. *@
                 @if (_report.StatusId != MultiCropSurveyStatus.Complete)
                 {
@@ -144,6 +149,14 @@
                             </article>
                         }
                     </div>
+                }
+                else if (CanReviewSuggestions)
+                {
+                    <div class="no-print" aria-label="AI report suggestions">
+                        <SurveyReportSuggestions @key="_report" @ref="_reportSuggestions" SurveyId="_report.SurveyId" Banana="true"
+                                                 Version="_report.ModificationDate" Saved="ReloadAfterAcceptance" />
+                    </div>
+                    <p class="no-comments print-only">No observations were recorded for this survey.</p>
                 }
                 else
                 {
@@ -538,8 +551,29 @@
         }
     }
 
+    private SurveyReportSuggestions? _reportSuggestions;
+    private int _loadGeneration;
+
+    // Only mount the interactive review for an unfinished, private report with room for suggestions.
+    private bool CanReviewSuggestions => !Shared && !Print && _report is { StatusId: MultiCropSurveyStatus.InProgress }
+        && _report.Comments.All(comment => string.IsNullOrWhiteSpace(comment.Text));
+
+    private Task ReviewSuggestions() => _reportSuggestions?.Open() ?? Task.CompletedTask;
+
+    // Render the saved server copy. A late response must never replace a different report after navigation.
+    private async Task ReloadAfterAcceptance()
+    {
+        var shown = _report;
+        if (shown is null || !CanReviewSuggestions) return;
+        var latest = await TgsApi.GetBananaOnlineReport(shown.SurveyId);
+        if (!ReferenceEquals(shown, _report) || !CanReviewSuggestions) return;
+        if (latest?.SurveyId != shown.SurveyId) throw new InvalidOperationException("Unable to reload the saved report.");
+        _report = latest;
+    }
+
     protected override async Task OnParametersSetAsync()
     {
+        var generation = ++_loadGeneration;
         _loading = true;
         _report = null;
         _errorMessage = null;
@@ -549,23 +583,27 @@
         try
         {
             // Load before rendering or automatic printing to avoid a flash of the wrong brand.
-            _reportBrandKey = Shared ? ReportBranding.Get(SharedBrandKey).Key : await _reportPreferences.GetAsync();
+            var brand = Shared ? ReportBranding.Get(SharedBrandKey).Key : await _reportPreferences.GetAsync();
+            if (generation != _loadGeneration) return;
+            _reportBrandKey = brand;
             if (Report is not null)
             {
                 _report = Report;
                 return;
             }
 
-            _report = await TgsApi.GetBananaOnlineReport(SurveyId);
+            var report = await TgsApi.GetBananaOnlineReport(SurveyId);
+            if (generation != _loadGeneration) return;
+            _report = report;
             if (_report is null) _errorMessage = TgsApi.ErrorMessage ?? "No report data was found for this survey.";
         }
         catch (Exception exception)
         {
-            _errorMessage = exception.Message;
+            if (generation == _loadGeneration) _errorMessage = exception.Message;
         }
         finally
         {
-            _loading = false;
+            if (generation == _loadGeneration) _loading = false;
         }
     }
 

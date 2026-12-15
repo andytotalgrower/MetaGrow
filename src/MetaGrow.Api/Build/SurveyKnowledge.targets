@@ -1,0 +1,33 @@
+<Project>
+  <PropertyGroup>
+    <_SurveyTool>$(MSBuildProjectDirectory)/../../tools/MetaGrow.SurveyKnowledge</_SurveyTool>
+    <!-- FolderProfile publishes to Windows x64. Do not depend on PATH or an interactive user's Python. -->
+    <_SurveyPythonVersion>3.15.3</_SurveyPythonVersion>
+    <_BundleSurveyPython Condition="'$(RuntimeIdentifier)' == 'win-x64' Or ('$(RuntimeIdentifier)' == '' And '$(OS)' == 'Windows_NT')">true</_BundleSurveyPython>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageDownload Include="python" Version="[$(_SurveyPythonVersion)]" Condition="'$(_BundleSurveyPython)' == 'true'" />
+    <!-- Exact allowlist. Never copy study inputs, sampled IDs, answers, reports, SQL credentials or runners. -->
+    <None Include="$(_SurveyTool)/build.py;$(_SurveyTool)/audit.py;$(_SurveyTool)/topics.py;$(_SurveyTool)/retrieval.py;$(_SurveyTool)/screening.py;$(_SurveyTool)/prepare.py"
+          Link="SurveyBuilder/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(_SurveyTool)/Next/study.py;$(_SurveyTool)/Next/refresh.py;$(_SurveyTool)/Next/patterns.py;$(_SurveyTool)/Next/runtime.py;$(_SurveyTool)/Next/server.py"
+          Link="SurveyBuilder/Next/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="$(_SurveyTool)/Next/RefreshQueries.json" LogicalName="MetaGrow.SurveyRefreshQueries.json" />
+  </ItemGroup>
+  <!-- Collect after restore so local builds and the release use the same isolated interpreter and licence. -->
+  <Target Name="_CollectSurveyPython" BeforeTargets="AssignTargetPaths" Condition="'$(_BundleSurveyPython)' == 'true'">
+    <PropertyGroup>
+      <_SurveyRuntime>$(NuGetPackageRoot)/python/$(_SurveyPythonVersion)/tools/</_SurveyRuntime>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_SurveyRuntime)python.exe')" Text="The survey builder Python package is missing. Restore before publishing." />
+    <ItemGroup>
+      <_SurveyRuntimeFile Include="$(_SurveyRuntime)python.exe;$(_SurveyRuntime)*.dll;$(_SurveyRuntime)*.pyd;$(_SurveyRuntime)LICENSE*;$(_SurveyRuntime)DLLs/**/*;$(_SurveyRuntime)Lib/**/*"
+                          Exclude="$(_SurveyRuntime)Lib/site-packages/**/*;$(_SurveyRuntime)Lib/ensurepip/**/*;$(_SurveyRuntime)**/__pycache__/**/*" />
+      <None Include="@(_SurveyRuntimeFile)">
+        <Link>SurveyBuilder/python/$([MSBuild]::MakeRelative('$(_SurveyRuntime)', '%(FullPath)'))</Link>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </None>
+    </ItemGroup>
+  </Target>
+</Project>

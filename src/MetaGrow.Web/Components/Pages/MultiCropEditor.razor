@@ -2,10 +2,12 @@
 @using ApiModels
 @using ApiModels.MetaGrow
 @using MetaGrow.Web.Models
+@using MetaGrow.Shared.Services
 @using MetaGrow.Web.Services
 @using Metagen.Shared.Services
 @attribute [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist)]
 @inject ITgsApiService TgsApi
+@inject MultiCropAiApiClient _suggestions
 @inject SurveyWorkflowClient _workflow
 @inject NavigationManager Navigation
 
@@ -130,13 +132,13 @@
                 <div class="field-grid">
                     <div class="field">
                         <label for="survey-date">Survey date</label>
-                        <DxDateEdit Id="survey-date" @bind-Date="_editor.Survey.SurveyDate" DisplayFormat="dd/MM/yyyy" />
+                        <DxDateEdit Id="survey-date" @bind-Date="_editor.Survey.SurveyDate" DisplayFormat="dd/MM/yyyy" Enabled="@(!_busy)" />
                     </div>
                     <div class="field agronomist-field">
                         <label for="survey-agronomist">Agronomist</label>
                         <DxComboBox Id="survey-agronomist" Data="@_editor.Agronomists" @bind-Value="_editor.Survey.AgronomistId"
                                     TextFieldName="@nameof(Staff.StaffName)" ValueFieldName="@nameof(Staff.StaffId)"
-                                    AllowUserInput="false" />
+                                    AllowUserInput="false" Enabled="@(!_busy)" />
                     </div>
                     <div class="field">
                         <label for="survey-hours">Survey hours</label>
@@ -184,7 +186,7 @@
                         {
                             var selected = _editor.ActiveBlockIds.Contains(block.BlockId);
                             <label class="block-choice @(selected ? "selected" : string.Empty) @(!block.IsActive ? "inactive" : string.Empty)">
-                                <input type="checkbox" checked="@selected" @onchange="@(args => SetBlockSelected(block.BlockId, args.Value is true))" />
+                                <input type="checkbox" checked="@selected" disabled="@_busy" @onchange="@(args => SetBlockSelected(block.BlockId, args.Value is true))" />
                                 <span>
                                     <strong>@block.BlockName</strong>
                                     <small>@block.NoPlants.ToString("N0") plants@(!block.IsActive ? " · inactive block" : string.Empty)</small>
@@ -247,7 +249,13 @@
                     <span class="editor-kicker">Report content</span>
                     <h2 id="findings-heading">Key findings</h2>
                 </div>
-                <SurveyBulletEditor @key="_editor" InputId="key-findings" Label="Key findings" Rows="5"
+                @* The review is scoped to this loaded edit. Neither report rendering nor QA requests a draft. *@
+                @if (_editor.Survey.StatusId == MultiCropSurveyStatus.InProgress && _review is not null)
+                {
+                    <MultiCropAiSuggestions @key="_review" Session="_review" Busy="_busy" ShowReview="@(_review.Automatic && ReviewSuggestions)"
+                                            Changed="StateHasChanged" />
+                }
+                <SurveyBulletEditor @key="_editor" InputId="key-findings" Label="Key findings" Rows="5" ReadOnly="@_busy"
                                     @bind-First="_editor.Survey.KeyFindings1" @bind-Second="_editor.Survey.KeyFindings2" />
             </section>
 
@@ -259,19 +267,19 @@
                 <div class="observation-grid">
                     <div class="field">
                         <label for="plant-health">Plant health</label>
-                        <DxMemo Id="plant-health" @bind-Text="_editor.Survey.PlantHealthComments" Rows="5" />
+                        <DxMemo Id="plant-health" @bind-Text="_editor.Survey.PlantHealthComments" Rows="5" BindValueMode="BindValueMode.OnInput" ReadOnly="@_busy" />
                     </div>
                     <div class="field">
                         <label for="beneficial-pests">Beneficial and pest populations</label>
-                        <DxMemo Id="beneficial-pests" @bind-Text="_editor.Survey.BeneficialPestComments" Rows="5" />
+                        <DxMemo Id="beneficial-pests" @bind-Text="_editor.Survey.BeneficialPestComments" Rows="5" BindValueMode="BindValueMode.OnInput" ReadOnly="@_busy" />
                     </div>
                     <div class="field">
                         <label for="disease">Disease</label>
-                        <DxMemo Id="disease" @bind-Text="_editor.Survey.DiseaseComments" Rows="5" />
+                        <DxMemo Id="disease" @bind-Text="_editor.Survey.DiseaseComments" Rows="5" BindValueMode="BindValueMode.OnInput" ReadOnly="@_busy" />
                     </div>
                     <div class="field">
                         <label for="soil-moisture">Soil moisture management</label>
-                        <DxMemo Id="soil-moisture" @bind-Text="_editor.Survey.SoilMoistureComments" Rows="5" />
+                        <DxMemo Id="soil-moisture" @bind-Text="_editor.Survey.SoilMoistureComments" Rows="5" BindValueMode="BindValueMode.OnInput" ReadOnly="@_busy" />
                     </div>
                 </div>
             </section>
@@ -328,8 +336,10 @@
         return _success && _editor?.Survey.StatusId == MultiCropSurveyStatus.AwaitingQa ? _editor.Survey.ModificationDate.Ticks : null;
     }
     [Parameter] public int SurveyId { get; set; }
+    [SupplyParameterFromQuery(Name = "suggestions")] public bool ReviewSuggestions { get; set; }
 
     private MultiCropSurveyEditorDto? _editor;
+    private MultiCropAiReviewSession? _review;
     private SurveyQaReviewer? _reviewer;
     private bool _loading = true;
     private bool _busy;
@@ -373,9 +383,15 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        // A rerender for the same route must not reload over a locally edited comment.
+        if (_editor?.Survey.SurveyId == SurveyId && !_loading) return;
+        var id = SurveyId;
+        _review = null;
         _loading = true;
         _message = null;
-        _editor = await TgsApi.GetMultiCropSurveyEditor(SurveyId);
+        var editor = await TgsApi.GetMultiCropSurveyEditor(id);
+        if (id != SurveyId) return;
+        _editor = editor;
         if (_editor is null)
         {
             _message = TgsApi.ErrorMessage ?? "The survey editor could not be loaded.";
@@ -384,16 +400,24 @@
         {
             _savedEditorState = EditorState();
             _qaHours = _editor.Survey.QaHours;
-            _reviewer = await _workflow.GetReviewerAsync(_editor.Survey, _editor.Agronomists);
+            var reviewer = await _workflow.GetReviewerAsync(_editor.Survey, _editor.Agronomists);
+            if (id != SurveyId) return;
+            _reviewer = reviewer;
+            StartReview(automatic: true);
         }
         _loading = false;
     }
+
+    // Take the original blank-field snapshot before the user starts typing. Ordinary saves do not regenerate.
+    private void StartReview(bool automatic) => _review = _editor?.Survey.StatusId == MultiCropSurveyStatus.InProgress
+        ? new(_editor, automatic) : null;
 
     private async Task SaveAsync() => await SaveAsync(showSuccess: true);
 
     private async Task<bool> SaveAsync(bool showSuccess)
     {
-        if (_editor is null || !ValidateEditor()) return false;
+        if (_busy || _editor is null || !ValidateEditor()) return false;
+        var id = SurveyId;
         _busy = true;
         _message = null;
         _success = false;
@@ -415,11 +439,31 @@
                 KeyFindings1 = survey.KeyFindings1,
                 KeyFindings2 = survey.KeyFindings2,
                 ActiveBlockIds = [.. _editor.ActiveBlockIds],
-                ExpectedModificationDate = survey.ModificationDate,
+                // The first edit uses the creation timestamp until a modification exists.
+                ExpectedModificationDate = MultiCropAiRules.Version(survey),
                 ModifiedBy = _reviewer?.Email ?? "MetaGrow"
             };
 
-            var updated = await TgsApi.UpdateMultiCropSurveyEditor(SurveyId, request);
+            // The normal manual path never depends on the AI service. Accepted sections are checked again
+            // against fresh field versions before the API hands the edit to Core's existing save transaction.
+            var review = _review?.ReviewForSave();
+            MultiCropSurveyEditorDto? updated;
+            if (review is null) updated = await TgsApi.UpdateMultiCropSurveyEditor(id, request);
+            else
+            {
+                if (!_review!.IsCurrent)
+                {
+                    SetError("Restore the saved survey details and blocks or clear the accepted suggestions before changing the survey coverage.");
+                    return false;
+                }
+                try { updated = await _suggestions.Save(id, review, request); }
+                catch (Exception error)
+                {
+                    SetError(error is InvalidOperationException ? error.Message : "Could not verify the survey save. Check the report before retrying.");
+                    return false;
+                }
+            }
+            if (id != SurveyId) return false;
             if (updated is null)
             {
                 SetError(TgsApi.ErrorMessage ?? "The survey could not be saved.");
@@ -427,6 +471,7 @@
             }
 
             _editor = updated;
+            StartReview(automatic: false);
             _savedEditorState = EditorState();
             if (showSuccess)
             {
@@ -460,6 +505,7 @@
             }
 
             _editor = updated;
+            StartReview(automatic: updated.Survey.StatusId == MultiCropSurveyStatus.InProgress);
             _savedEditorState = EditorState();
             _qaHours = updated.Survey.QaHours;
             _success = true;
