@@ -10,7 +10,7 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace MetaGrow.Api.Services.SoilReports;
 
-/// <summary>Current approved revisions are automatically eligible; no SQLite write or import job is needed.</summary>
+/// <summary>Current approved revisions are automatically eligible without an import job.</summary>
 public interface ISoilReportApprovedHistoricalCaseStore
 {
     Task<SoilReportHistoricalCaseSnapshot> LoadAsync(CancellationToken cancellationToken);
@@ -93,7 +93,7 @@ public sealed class SoilReportApprovedHistoricalCaseStore(ApplicationDbContext _
         catch (Exception error) when (error is DbException or InvalidOperationException or TimeoutException)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            // Provider errors can include connection details. The normal report/SQLite path must remain usable.
+            // Provider errors can include connection details. Imported examples remain independently usable.
             _logger.LogWarning("Optional approved report reference lookup unavailable ({ErrorType}).", error.GetType().Name);
             return _empty;
         }

@@ -74,7 +74,7 @@ public sealed class MultiCropAiService(ITgsApiService _core, IOpenAiResponseServ
             var context = MultiCropAiEvidence.Build(editor, sheet, report, prior, observations, request.Guidance, signals);
             if (context.Facts.Count > 0)
             {
-                history = _history?.Find(editor.Survey, signals, cancellation);
+                if (_history is not null) history = await _history.Find(editor.Survey, signals, cancellation);
                 jobs.Add((context, MultiCropAiDraft.Input(context, history), MultiCropAiDraft._instructions + "\n" + SurveyObservationHistory._instructions));
             }
         }

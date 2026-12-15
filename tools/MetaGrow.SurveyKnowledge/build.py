@@ -3,7 +3,6 @@ import collections
 import hashlib
 import json
 import os
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -11,7 +10,8 @@ from topics import character, numeric_topics, quotation, sentences, topics
 
 _here = Path(__file__).resolve().parent
 _study = _here.parents[1] / "artifacts" / "survey-knowledge"
-_reference = _here.parents[1] / "src/MetaGrow.Api/App_Data/References/SurveyKnowledge.sqlite"
+# Frozen experiments are separate from the live SQL Server graph and never enter the API tree.
+_reference = _study / "SurveyKnowledge.sqlite"
 # The published daily builder never receives the study's frozen survey identifiers.
 _server = os.environ.get("METAGROW_SURVEY_BUILD") == "rolling"
 _plan = {} if _server else json.loads((_here / "evaluation.json").read_text())
@@ -79,6 +79,8 @@ def export(data, dest, *, as_of=None, profiles=None):
     # A new offline file only. Never migrate or replace an existing application database.
     dest.parent.mkdir(parents=True,exist_ok=True)
     dest.touch(exist_ok=False)
+    # Only the frozen offline experiment still uses SQLite.
+    import sqlite3
     db = sqlite3.connect(dest)
     try:
         db.executescript("""

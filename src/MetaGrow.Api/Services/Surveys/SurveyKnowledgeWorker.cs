@@ -1,17 +1,26 @@
 namespace MetaGrow.Api.Services.Surveys;
 
 /// <summary>Refresh the server's survey knowledge once per Brisbane day, including a late start after downtime.</summary>
-internal sealed class SurveyKnowledgeWorker(SurveyKnowledgeStore _store, ISurveyKnowledgeBuilder _builder,
+internal sealed class SurveyKnowledgeWorker(ISurveyKnowledgeStore _store, ISurveyKnowledgeBuilder _builder,
+    IConfiguration _configuration, IHostEnvironment _host,
     TimeProvider _clock, ILogger<SurveyKnowledgeWorker> _logger) : BackgroundService
 {
     private static readonly TimeZoneInfo _brisbane = TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane");
     private DateTimeOffset _retryAfter;
 
+    private DateOnly _completed;
+
+    // Production uses the existing encrypted TGS setting. Keep non-production opt-in.
+    internal static bool Enabled(IConfiguration settings, IHostEnvironment host) =>
+        (settings.GetValue<bool?>("SurveyKnowledge:Enabled") ?? host.IsProduction()) &&
+        !string.IsNullOrWhiteSpace(settings[SurveyKnowledgeSource._connectionSetting]);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!_store.Enabled)
+        if (!Enabled(_configuration, _host))
         {
-            _logger.LogInformation("Server survey refresh is disabled. Check SurveyKnowledge settings and ConnectionStrings__SurveyKnowledgeReadOnly.");
+            _logger.LogInformation("Server survey refresh is disabled. Check SurveyKnowledge settings and access to {Setting}.",
+                SurveyKnowledgeSource._connectionSetting);
             return;
         }
 
@@ -29,24 +38,27 @@ internal sealed class SurveyKnowledgeWorker(SurveyKnowledgeStore _store, ISurvey
         var local = TimeZoneInfo.ConvertTime(now, _brisbane);
         if (local.Hour < 5) return;
         var day = DateOnly.FromDateTime(local.Date);
-        var stage = "checking private storage";
+        if (_completed >= day) return;
+        var stage = "checking MetaGrow refresh history";
         try
         {
-            token.ThrowIfCancellationRequested();
-            FileStream lease;
-            try { lease = _store.Lock(); }
-            catch (IOException error) when ((error.HResult & 0xffff) is 11 or 32 or 33) { return; }
-            using var held = lease;
-            // Persist success in the activated manifest. A recycle or second worker cannot duplicate a completed run.
-            if (_store.Current() is { } previous && previous.Day >= day) return;
+            // A SQL transaction coordinates all API instances and marks completion only on commit.
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromHours(1));
-            stage = "reading completed reports and building the graph";
-            _logger.LogInformation("Starting read-only survey knowledge refresh for Brisbane date {Day}.", day);
-            await _builder.Build(_store.Root, day, timeout.Token);
-            stage = "confirming publication";
-            if (_store.Current()?.Day != day) throw new InvalidDataException("Incomplete survey knowledge generation.");
-            _logger.LogInformation("Published verified survey graph, examples and observation reference for {Day}.", day);
+            var built = false;
+            if (await _store.Refresh(day, async ct =>
+            {
+                stage = "reading completed reports and building the graph";
+                _logger.LogInformation("Starting survey knowledge refresh for Brisbane date {Day}.", day);
+                var batch = await _builder.Build(day, ct);
+                stage = "publishing the verified graph to MetaGrow";
+                built = true;
+                return batch;
+            }, timeout.Token))
+            {
+                _completed = day;
+                if (built) _logger.LogInformation("Published verified survey graph in MetaGrow for {Day}.", day);
+            }
         }
         catch (Exception) when (token.IsCancellationRequested)
         {

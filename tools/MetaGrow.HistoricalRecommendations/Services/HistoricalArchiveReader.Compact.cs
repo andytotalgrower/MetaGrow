@@ -1,10 +1,11 @@
 using System.Globalization;
 using MetaGrow.Api.Models;
+using MetaGrow.Api.Services.SoilReports;
 using Microsoft.Data.Sqlite;
 
-namespace MetaGrow.Api.Services.SoilReports;
+namespace MetaGrow.HistoricalRecommendations.Services;
 
-public sealed partial class SoilReportHistoricalCaseStore
+public sealed partial class HistoricalArchiveReader
 {
     private static readonly string[] _compactTables = ["recommendation_cases", "recommendation_case_products", "recommendation_manifest"];
 
@@ -28,7 +29,7 @@ public sealed partial class SoilReportHistoricalCaseStore
         return true;
     }
 
-    private static IReadOnlyList<SoilReportHistoricalCase> ReadCompactCases(SqliteConnection connection, CancellationToken cancellationToken)
+    private static (IReadOnlyList<SoilReportHistoricalCase>, IReadOnlyDictionary<string, string>) ReadCompactCases(SqliteConnection connection, CancellationToken cancellationToken)
     {
         EnsureCompactTables(connection);
         var manifest = ReadCompactManifest(connection, cancellationToken);
@@ -89,7 +90,7 @@ public sealed partial class SoilReportHistoricalCaseStore
             || declaredCount != result.Count
             || manifest["case_products_sha256"] != SoilReportHistoricalCaseFormat.Fingerprint(result))
             throw new InvalidDataException();
-        return result.AsReadOnly();
+        return (result.AsReadOnly(), manifest);
     }
 
     private static void EnsureCompactTables(SqliteConnection connection)

@@ -8,9 +8,9 @@
   <ItemGroup>
     <PackageDownload Include="python" Version="[$(_SurveyPythonVersion)]" Condition="'$(_BundleSurveyPython)' == 'true'" />
     <!-- Exact allowlist. Never copy study inputs, sampled IDs, answers, reports, SQL credentials or runners. -->
-    <None Include="$(_SurveyTool)/build.py;$(_SurveyTool)/audit.py;$(_SurveyTool)/topics.py;$(_SurveyTool)/retrieval.py;$(_SurveyTool)/screening.py;$(_SurveyTool)/prepare.py"
+    <None Include="$(_SurveyTool)/build.py;$(_SurveyTool)/topics.py;$(_SurveyTool)/retrieval.py;$(_SurveyTool)/screening.py;$(_SurveyTool)/prepare.py"
           Link="SurveyBuilder/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="$(_SurveyTool)/Next/study.py;$(_SurveyTool)/Next/refresh.py;$(_SurveyTool)/Next/patterns.py;$(_SurveyTool)/Next/runtime.py;$(_SurveyTool)/Next/server.py"
+    <None Include="$(_SurveyTool)/Next/study.py;$(_SurveyTool)/Next/graph.py;$(_SurveyTool)/Next/patterns.py;$(_SurveyTool)/Next/server.py"
           Link="SurveyBuilder/Next/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="$(_SurveyTool)/Next/RefreshQueries.json" LogicalName="MetaGrow.SurveyRefreshQueries.json" />
   </ItemGroup>

@@ -3,7 +3,6 @@ import collections
 import hashlib
 import json
 import re
-import sqlite3
 
 from build import _plan, _reference, _targets, digest, file_digest
 from topics import quotation
@@ -19,6 +18,7 @@ def appropriate(text, crop):
                                   for w in _crops.findall(text))
 
 def readonly(path):
+    import sqlite3
     conn = sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True)
     conn.execute("PRAGMA query_only=ON")
     conn.execute("PRAGMA trusted_schema=OFF")
@@ -34,6 +34,7 @@ def compact(source, destination, *, rolling=False):
         raise ValueError("Holdout mismatch")
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.touch(exist_ok=False)
+    import sqlite3
     out = sqlite3.connect(destination)
     try:
         out.executescript("""

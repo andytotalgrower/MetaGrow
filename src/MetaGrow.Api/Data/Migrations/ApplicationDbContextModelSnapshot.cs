@@ -17,7 +17,7 @@ namespace MetaGrow.Api.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -886,6 +886,300 @@ namespace MetaGrow.Api.Data.Migrations
                     b.ToTable("UserEmailAddresses");
                 });
 
+            modelBuilder.Entity("MetaGrow.Api.Models.SoilKnowledgeCase", b =>
+                {
+                    b.Property<string>("CaseId")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("Crop")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.Property<int>("LabSoilId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SourceId")
+                        .HasColumnType("int");
+
+                    b.HasKey("CaseId");
+
+                    b.HasIndex("SourceId");
+
+                    b.ToTable("SoilKnowledgeCases", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SoilKnowledgeCases_LabSoilId", "[LabSoilId] > 0");
+                        });
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Models.SoilKnowledgeProduct", b =>
+                {
+                    b.Property<string>("CaseId")
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("Product")
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.HasKey("CaseId", "Product");
+
+                    b.ToTable("SoilKnowledgeProducts", (string)null);
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Models.SoilKnowledgeSource", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CaseCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CaseProductsHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("ExportRulesVersion")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(80)");
+
+                    b.Property<DateTimeOffset>("ExportedUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<long>("OriginalSourceBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("OriginalSourceHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SourceHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SoilKnowledgeSources", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SoilKnowledgeSources_Singleton", "[Id] = 1 AND [CaseCount] > 0");
+                        });
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Models.SurveyKnowledgeDetail", b =>
+                {
+                    b.Property<int>("VisitId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ExamplesJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("InterpretationJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("LinksJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("Preferred")
+                        .HasColumnType("bit");
+
+                    b.HasKey("VisitId");
+
+                    b.ToTable("SurveyKnowledgeDetails", (string)null);
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Models.SurveyKnowledgeMention", b =>
+                {
+                    b.Property<int>("VisitId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Topic")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("VisitId", "Ordinal", "Topic");
+
+                    b.HasIndex("Topic", "VisitId");
+
+                    b.ToTable("SurveyKnowledgeMentions", (string)null);
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Models.SurveyKnowledgeRefresh", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Added")
+                        .HasColumnType("int");
+
+                    b.Property<int>("BananaVisits")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CompletedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("LinkedVisits")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Mentions")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MultiCropVisits")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Removed")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Revised")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Signals")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Statements")
+                        .HasColumnType("int");
+
+                    b.HasKey("Day");
+
+                    b.ToTable("SurveyKnowledgeRefreshes", (string)null);
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Models.SurveyKnowledgeSignal", b =>
+                {
+                    b.Property<int>("VisitId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Block")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("Topic")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Qualifier")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("VisitId", "Block", "Source", "Topic", "Qualifier");
+
+                    b.HasIndex("Topic", "VisitId");
+
+                    b.ToTable("SurveyKnowledgeSignals", (string)null);
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Models.SurveyKnowledgeStatement", b =>
+                {
+                    b.Property<int>("VisitId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Example")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("Section")
+                        .IsRequired()
+                        .HasMaxLength(1)
+                        .HasColumnType("nvarchar(1)");
+
+                    b.HasKey("VisitId", "Ordinal");
+
+                    b.ToTable("SurveyKnowledgeStatements", (string)null);
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Models.SurveyKnowledgeVisit", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ApplicationId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("Available")
+                        .HasColumnType("date");
+
+                    b.Property<string>("CaseKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("ContentHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("Crop")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("Family")
+                        .IsRequired()
+                        .HasMaxLength(1)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(1)");
+
+                    b.Property<string>("ProfileJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("SiteKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("SourceHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateOnly>("Visited")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CaseKey")
+                        .IsUnique();
+
+                    b.HasIndex("Family", "Crop", "Visited", "CaseKey");
+
+                    b.ToTable("SurveyKnowledgeVisits", (string)null);
+                });
+
             modelBuilder.Entity("MetaGrow.Shared.Models.SoilDefinitionField", b =>
                 {
                     b.Property<string>("Key")
@@ -1132,6 +1426,60 @@ namespace MetaGrow.Api.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Models.SoilKnowledgeCase", b =>
+                {
+                    b.HasOne("MetaGrow.Api.Models.SoilKnowledgeSource", null)
+                        .WithMany()
+                        .HasForeignKey("SourceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Models.SoilKnowledgeProduct", b =>
+                {
+                    b.HasOne("MetaGrow.Api.Models.SoilKnowledgeCase", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Models.SurveyKnowledgeDetail", b =>
+                {
+                    b.HasOne("MetaGrow.Api.Models.SurveyKnowledgeVisit", null)
+                        .WithOne()
+                        .HasForeignKey("MetaGrow.Api.Models.SurveyKnowledgeDetail", "VisitId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Models.SurveyKnowledgeMention", b =>
+                {
+                    b.HasOne("MetaGrow.Api.Models.SurveyKnowledgeStatement", null)
+                        .WithMany()
+                        .HasForeignKey("VisitId", "Ordinal")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Models.SurveyKnowledgeSignal", b =>
+                {
+                    b.HasOne("MetaGrow.Api.Models.SurveyKnowledgeVisit", null)
+                        .WithMany()
+                        .HasForeignKey("VisitId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MetaGrow.Api.Models.SurveyKnowledgeStatement", b =>
+                {
+                    b.HasOne("MetaGrow.Api.Models.SurveyKnowledgeVisit", null)
+                        .WithMany()
+                        .HasForeignKey("VisitId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("MetaGrow.Shared.Models.SoilReportDefinition", b =>

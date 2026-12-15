@@ -32,6 +32,9 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         SoilReportDefinitionMapping.Configure(builder);
         SoilReportMapping.Configure(builder);
         ReportReminderMapping.Configure(builder);
+        // Imported soil examples are separate from the live report workflow and approval history.
+        SoilKnowledgeMapping.Configure(builder);
+        SurveyKnowledgeMapping.Configure(builder);
         // Preserve the visit if an account is later removed. Addresses are resolved only for admin reads.
         builder.Entity<PageAccessLog>(entity =>
         {

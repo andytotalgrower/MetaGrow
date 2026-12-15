@@ -1,26 +1,22 @@
-# Historical recommendations for AI Suggestions
+# Historical soil recommendations for AI Suggestions
 
-AI Suggestions automatically looks for comparable earlier recommendations before calling OpenAI. It combines the read-only SQLite seed with existing and newly approved MetaGrow reports and their final key actions. No separate import or per-example library approval queue is required. Existing report products, rates, notes, summary rules, duplicate-action protection and the normal Save/preview/QA workflow remain authoritative.
+The API combines historical examples imported into MetaGrow SQL Server with current approved soil reports and their final key actions. The report, preview, Save and QA workflow stays the same.
 
-## Local source
+## Imported examples
 
-The local corpus is `src/MetaGrow.Api/App_Data/References/SoilRecommendations.sqlite`, shown under **Reference data** in the solution. It is a compact, read-only export of the usable historical recommendation cases, rather than a full copy of the downloaded knowledge graph. The original download remains untouched as the archive for rebuilding and future work. SQLite files and companion journals in this directory are ignored by git. Publishing MetaGrow.Api includes only the exact compact file at `App_Data/References/SoilRecommendations.sqlite`; source archives, candidates, backups and journals are not included. Keep the directory outside the web root.
+Migration `20261215052250_AddSoilKnowledge` creates three tables in MetaGrow. The import on 15 December 2026 preserved the original 58 cases across 10 crops, 17 products and 82 links.
 
-The default runtime path is `App_Data/References/SoilRecommendations.sqlite` under the API content root. Override it with `MetaGrow__HistoricalRecommendationsPath` (configuration key `MetaGrow:HistoricalRecommendationsPath`); a relative path resolves against the API content root. The standard publish output includes the file there automatically and restores its read-only attribute after publishing. Subsequent publishes can replace the previous read-only output without changing the source file's attributes. Grant the deployed API service account read access only. The application performs no SQLite migrations, indexes, embedding writes or edits. An explicitly invoked offline exporter creates a separate replacement file; it never edits its source.
+| Table | Contents |
+|---|---|
+| `SoilKnowledgeSources` | One manifest with the original archive and compact export hashes, export date, format and rule versions, original size, case count and case/product fingerprint |
+| `SoilKnowledgeCases` | Opaque case IDs, laboratory soil IDs and corrected crops |
+| `SoilKnowledgeProducts` | Distinct product names for each case |
 
-Because the database stays out of git, the publishing workspace must contain the verified compact file. Publishing fails with instructions if it is missing; a fresh checkout or CI agent must first receive that file or rebuild it from the original archive using the runbook. Ordinary builds/tests do not require the database and do not copy it to their output. A custom runtime path override must point to a file managed at that separate location; publishing still packages the standard path.
+The source archive, contact details, attachments, historical rates, narrative and raw chemistry are excluded. The [offline tool](ai-runbooks/rebuild-historical-recommendations.md) validates the original eligibility rules and the compact export. Only that tool needs the SQLite reader.
 
-Connections use `Mode=ReadOnly`, private non-pooled connections, `query_only=ON` and `trusted_schema=OFF`. The loader supports the original graph and the versioned compact format, using fixed bounded reads of physical tables, a deadline and native SQLite cancellation. It caches only the small eligible-case projection and the actual runtime file's SHA-256 digest, invalidating it when file length or modification time changes. When replacing the corpus, install a complete replacement file with a changed timestamp; do not modify a live copy in place.
+The API reads the manifest on each lookup and caches the verified projection for up to ten minutes. A changed manifest invalidates the cache. On a cache miss the loader checks the case count, product links and canonical fingerprint before using any examples. A failed load leaves current approved reports available. The two lookups run in sequence on the same scoped database context.
 
-The compact database contains only `recommendation_cases`, `recommendation_case_products` and `recommendation_manifest`. The cases retain their existing opaque IDs, linked TgsApi laboratory IDs, corrected crops and distinct product names. The manifest records the format/export-rule versions, original source fingerprint and size, export time, case count and a canonical fingerprint of the exported case data. The archive fingerprint establishes lineage; the compact file has its own fingerprint for runtime provenance.
-
-The initial conversion on 3 December 2026 reduced the application copy from **408,641,536 bytes (389.71 MiB) to 32,768 bytes (32 KiB)**. Verification preserved exactly **58 cases, 10 crops, 17 distinct products and 82 case/product links**. The installed file matched the verified candidate, remained read-only and ignored by git, and the original download's bytes, length, last-write/creation timestamps and attributes were unchanged. The API regression suite passed 330 tests. Detailed fingerprints and index evidence are recorded in the runbook.
-
-All three compact tables use `WITHOUT ROWID` with primary keys on `case_id`, `(case_id, product)` and `key` respectively. Those keys support deterministic ordered loading, per-case product access and manifest lookup without redundant indexes. The application reads this small projection once into its cache; raw-chemistry/crop/product matching then happens in memory. Recheck query plans before adding indexes if future code begins filtering the SQLite tables differently.
-
-CRM/customer/contact records, attachment metadata, raw chemistry, unused graph/evidence/capsule data, training exports, extraction review tables and duplicated JSON are omitted from the runtime file. Historical narrative and ambiguous rate extraction remain in the original archive for possible future use; they are not silently promoted into advice by compaction.
-
-The repeatable command and an AI-oriented replacement/verification runbook are documented in [Rebuild the historical recommendation database](ai-runbooks/rebuild-historical-recommendations.md). Use the existing reader to select cases; pruning graph links manually can accidentally make an ambiguous identity look unambiguous.
+The internal source kind `sqlite` and compact source hash identify the original export in signed receipts. They remain unchanged so that the same evidence produces the same context hash after migration. No report or receipt is rewritten.
 
 ## Selection and chemistry
 
@@ -32,13 +28,13 @@ TgsApi.Core exposes `GET /soil-reports/history/chemistry?labSoilIds=...` with a 
 
 Matching requires the same laboratory ID, known test-type ID and sample type, an earlier survey date, and no lab-import warning. It compares only explicit raw fields with the same method/units: pH plus at least two other independent measurement families. Missing values remain distinct from zero; invalid/non-finite readings are excluded. Alternate pH representations and ppm/meq values of the same element do not count as extra independent families. The distance limits are conservative retrieval heuristics, not agronomic targets or a claim of scientific equivalence. Unknown methods, missing old chemistry or mismatches reduce coverage rather than generating inferred values.
 
-At most five case/product precedents enter the request, with at most two per product and two from any approved revision. Current approved data takes precedence over a legacy SQLite case for the same laboratory identity. SQLite and approved-report reads fail independently, so the usable source can still contribute if the other is unavailable. Tgs failures fall back to report-only generation. User cancellation still cancels the operation. The popup reports how many matched examples came from approved reports and how many final-action writing examples were supplied.
+At most five case/product precedents enter the request, with at most two per product and two from any approved revision. Current approved data takes precedence over a legacy imported case for the same laboratory identity. Imported cases and approved reports fail independently, so the usable source can still contribute if the other is unavailable. Tgs failures fall back to report-only generation. User cancellation still cancels the operation. The popup reports how many matched examples came from approved reports and how many final-action writing examples were supplied.
 
 ## Automatic growth from approved reports
 
-The live part of the library uses the existing MetaGrow database's immutable `SoilReportRevisions.SourceJson` and `DocumentJson` snapshots. On every AI lookup it joins `SoilReportStates.Status = Approved` and `CurrentRevisionId` to the same survey's exact revision. It deliberately does not trust `DocumentJson.Status`, which was frozen before approval and may still say Ready for QA. Existing approved reports are available immediately; a new approval is available on the next lookup. No SQLite writes, backfill/import job, new table or database migration is required.
+The live part of the library uses the existing MetaGrow database's immutable `SoilReportRevisions.SourceJson` and `DocumentJson` snapshots. On every AI lookup it joins `SoilReportStates.Status = Approved` and `CurrentRevisionId` to the same survey's exact revision. It deliberately does not trust `DocumentJson.Status`, which was frozen before approval and may still say Ready for QA. Existing approved reports are available immediately; a new approval is available on the next lookup. New approvals need no refresh or import job.
 
-Returning a report to editing or replacing its current revision removes its old examples from subsequent lookups automatically. Only immutable, sanitized revision projections are cached for ten minutes; approval eligibility is always checked afresh, including when multiple API instances share the same application database. The SQLite seed remains read-only, ignored by git and packaged during API publishing. New approved knowledge survives releases because its authoritative snapshots remain in MetaGrow's database.
+Returning a report to editing or replacing its current revision removes its old examples from subsequent lookups automatically. Only immutable, sanitized revision projections are cached for ten minutes; approval eligibility is always checked afresh, including when multiple API instances share the same application database. New approved knowledge survives releases because its authoritative snapshots remain in MetaGrow's database.
 
 Each eligible case retains its approved revision identity, corrected crop, original Tgs laboratory sample link and final positive product recommendations. Valid blocks with a final no-product decision are retained too, so a duplicate legacy case cannot resurrect a removed product; they do not supply a product precedent. The original raw chemistry used by that revision is fingerprinted; matching rejects the example if Tgs has since changed those raw measurements, method, sample type or date. Current-report facts remain the authority for any new recommendation.
 
@@ -48,7 +44,7 @@ Accepted suggestions retain signed internal source kind, approved revision/surve
 
 ## What reaches OpenAI and the report
 
-For SQLite examples the model receives only current crop/product names and names of comparable chemistry fields. Matching approved MetaGrow reports additionally provide clearly labelled, sanitized final-action writing examples. Historical source IDs, raw snapshots, filenames and rates are not supplied. The original corpus's ambiguous rate extraction is deliberately not used to prescribe or group rates.
+For imported examples the model receives only current crop/product names and names of comparable chemistry fields. Matching approved MetaGrow reports additionally provide clearly labelled, sanitized final-action writing examples. Historical source IDs, raw snapshots, filenames and rates are not supplied. The original corpus's ambiguous rate extraction is deliberately not used to prescribe or group rates.
 
 Historical facts may help prioritise, organise and phrase existing recommendations. They cannot establish current deficiencies, authorise new products/rates/timings, or prove outcomes. Every suggestion must cite current report evidence; historical/guidance facts alone are rejected. Numerical claims must be present in cited current report facts. Historical redaction placeholders are rejected in generated grower-facing advice.
 
@@ -56,6 +52,8 @@ Accepted suggestions retain signed internal provenance: opaque case ID, source S
 
 ## Deployment and verification
 
-Deploy/restart TgsApi.Core with the new read endpoint, then deploy/restart MetaGrow.Api and MetaGrow.Web. The MetaGrow.Api publish artifact includes the compact SQLite file under `App_Data/References`; deploy the complete artifact and retain its read-only attribute. If the Tgs endpoint has not yet been deployed, generation continues using current-report facts and displays the fallback message.
+Deploy the current MetaGrow.Api package against the migrated MetaGrow database. Publishing requires no local reference files. The API no longer reads `MetaGrow__HistoricalRecommendationsPath`. A previous release's `App_Data/References/SoilRecommendations.sqlite` is unused after cutover. Keep a private copy for any rollback to a file-based version. The existing Tgs chemistry endpoint remains unchanged.
 
-Offline tests cover synthetic SQLite graphs, compact databases and application report records; automatic approval/withdrawal eligibility; final edited wording and privacy; source-to-export parity; source replacement/read-only integrity; bounded authenticated HTTP requests; nullable and changed chemistry; matching/fallback rules; and signed provenance. Tests do not start the application against production databases or send historical customer data to OpenAI. A live end-to-end generation still requires the deployed services and a normal authorised AI Suggestions request.
+For an empty installation, the EF migration creates the schema. Restore the existing MetaGrow backup or follow the [one-time import instructions](ai-runbooks/rebuild-historical-recommendations.md) to populate historical cases. An empty library still allows current approved reports. No scheduled import or changes to totalgs are required.
+
+Tests use isolated databases, synthetic exports and mocked chemistry. They compare evidence hashes before and after import, exercise rollback, re-import protection, manifest cache invalidation and priority of approved reports. No model call is needed to verify the transfer.

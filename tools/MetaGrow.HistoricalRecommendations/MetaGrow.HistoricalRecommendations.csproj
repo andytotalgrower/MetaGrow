@@ -6,7 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Reuse the production eligibility rules; referencing the API does not start its host or databases. -->
+    <!-- Only the offline tool opens SQLite. Reuse the API model without starting its host. -->
+    <InternalsVisibleTo Include="MetaGrow.Api.Tests" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
     <ProjectReference Include="..\..\src\MetaGrow.Api\MetaGrow.Api.csproj" />
   </ItemGroup>
 </Project>

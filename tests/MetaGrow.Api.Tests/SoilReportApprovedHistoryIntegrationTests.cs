@@ -2,8 +2,10 @@ using System.Text.Json;
 using ApiModels.MetaGrow;
 using MetaGrow.Api.Models;
 using MetaGrow.Api.Services.SoilReports;
+using MetaGrow.HistoricalRecommendations.Services;
 using MetaGrow.Shared.Models;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MetaGrow.Api.Tests;
@@ -11,6 +13,40 @@ namespace MetaGrow.Api.Tests;
 /// <summary>Exercise the real approved source through matching, prompt evidence and authenticated Save provenance.</summary>
 public sealed class SoilReportApprovedHistoryIntegrationTests
 {
+    [Fact]
+    public async Task Imported_history_preserves_matching_and_signed_evidence_until_a_live_approval_takes_priority()
+    {
+        await using var library = await SoilReportApprovedHistoricalCaseStoreTests.ApprovedLibrary.Create();
+        var saved = await HistoricalReport(library, "Awaiting QA");
+        var current = CurrentReport();
+        var chemistry = Chemistry(saved.Source.Samples[0], current);
+        using var export = new SoilReportHistoricalCompactStoreTests.CompactDatabase();
+        export.Cases[0] = export.Cases[0] with { Crop = "Banana" };
+        export.Rewrite();
+        var original = await export.Store().LoadAsync(default);
+        var before = await new SoilReportHistoricalRecommendations(new FixtureSeed(original), chemistry,
+            NullLogger<SoilReportHistoricalRecommendations>.Instance, library.Store()).LookupAsync(current, "staff-token", default);
+        Assert.Single(before.References);
+
+        var import = await HistoricalRecommendationImport.ReadAsync(export.Path, default);
+        await import.ApplyAsync(library.Database, default);
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var sql = new SoilReportHistoricalCaseStore(library.Database, cache, NullLogger<SoilReportHistoricalCaseStore>.Instance);
+        var matcher = new SoilReportHistoricalRecommendations(sql, chemistry,
+            NullLogger<SoilReportHistoricalRecommendations>.Instance, library.Store());
+        var after = await matcher.LookupAsync(current, "staff-token", default);
+        Assert.Equal(before.Hash, after.Hash);
+        Assert.Equal(original.SourceHash, Assert.Single(after.References).Value.CorpusHash);
+
+        // Approving a revision for the same lab ID must suppress the imported case without a reimport.
+        saved.State.Status = "Approved";
+        saved.State.Version++;
+        await library.Database.SaveChangesAsync();
+        var approved = await matcher.LookupAsync(current, "staff-token", default);
+        Assert.NotEmpty(approved.References);
+        Assert.All(approved.References.Values, reference => Assert.Equal("metagrow-approved", reference.SourceKind));
+    }
+
     [Fact]
     public async Task Approving_a_saved_report_adds_final_writing_examples_to_matching_and_signed_review()
     {
@@ -123,7 +159,7 @@ public sealed class SoilReportApprovedHistoryIntegrationTests
 
     private static SoilReportHistoricalRecommendations Matcher(
         SoilReportApprovedHistoricalCaseStoreTests.ApprovedLibrary library, FakeChemistrySource chemistry) =>
-        new(new EmptySeed(), chemistry, NullLogger<SoilReportHistoricalRecommendations>.Instance, library.Store());
+        new(new FixtureSeed(new("", [])), chemistry, NullLogger<SoilReportHistoricalRecommendations>.Instance, library.Store());
 
     private static FakeChemistrySource Chemistry(SoilReportLabSample historical, SoilReportDocument current)
     {
@@ -136,10 +172,10 @@ public sealed class SoilReportApprovedHistoryIntegrationTests
     { summary = new { text, fact_ids = facts }, actions = Array.Empty<object>() });
     private static T Clone<T>(T value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value))!;
 
-    private sealed class EmptySeed : ISoilReportHistoricalCaseStore
+    private sealed class FixtureSeed(SoilReportHistoricalCaseSnapshot _snapshot) : ISoilReportHistoricalCaseStore
     {
         public Task<SoilReportHistoricalCaseSnapshot> LoadAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new SoilReportHistoricalCaseSnapshot("", []));
+            Task.FromResult(_snapshot);
     }
 
     private sealed class FakeChemistrySource : ISoilReportHistoricalChemistrySource

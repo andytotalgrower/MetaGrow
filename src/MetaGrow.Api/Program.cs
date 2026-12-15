@@ -49,7 +49,7 @@ builder.Host.UseSerilog((context, configuration) => configuration
         retainedFileCountLimit: 31, shared: true));
 
 var bootstrapSettings = new SettingsService(builder.Configuration, new EncryptionService());
-var connectionString = GetConnectionString(bootstrapSettings)
+var connectionString = MetaGrowDatabase.ConnectionString(bootstrapSettings)
     ?? builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("No MetaGrow database connection is configured.");
 
@@ -113,7 +113,8 @@ builder.Services.AddSingleton<OpenAiResponseService>();
 builder.Services.AddSingleton<IOpenAiResponseService>(services => services.GetRequiredService<OpenAiResponseService>());
 builder.Services.AddScoped<MetaGrow.Api.Services.MultiCrop.MultiCropAiService>();
 // Both survey editors resolve the verified snapshot without waiting for the scheduled rebuild.
-builder.Services.AddSingleton<SurveyObservationHistory>();
+// History uses the request-scoped, read-only projection of the MetaGrow graph.
+builder.Services.AddScoped<SurveyObservationHistory>();
 builder.Services.AddScoped<BananaAiService>();
 builder.Services.AddSingleton<MetaGrow.Api.Services.SoilReports.SoilReportAiReceipts>();
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportAiActions>();
@@ -121,8 +122,8 @@ builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportAiRateGro
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilBiologicalSuggestions>();
 builder.Services.AddHttpClient<MetaGrow.Api.Services.SoilReports.BiologicalProductClimate>(client => client.Timeout = TimeSpan.FromSeconds(6))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-// Cache the small SQLite seed projection; chemistry is always fetched with the requesting staff token.
-builder.Services.AddSingleton<MetaGrow.Api.Services.SoilReports.ISoilReportHistoricalCaseStore, MetaGrow.Api.Services.SoilReports.SoilReportHistoricalCaseStore>();
+// Both history stores use the request's MetaGrow context. Only the verified projections are cached.
+builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.ISoilReportHistoricalCaseStore, MetaGrow.Api.Services.SoilReports.SoilReportHistoricalCaseStore>();
 // Approval eligibility is queried afresh; only immutable revision projections use the shared memory cache.
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.ISoilReportApprovedHistoricalCaseStore, MetaGrow.Api.Services.SoilReports.SoilReportApprovedHistoricalCaseStore>();
@@ -164,7 +165,7 @@ builder.Services.AddScoped<ILibraryInputs, LibraryInputs>();
 builder.Services.AddScoped<ProductLibraryService>();
 builder.Services.AddHostedService<ProductLibraryWorker>();
 // No staff session, survey editor or AI provider is used by this daily refresh.
-builder.Services.AddSingleton<SurveyKnowledgeStore>();
+builder.Services.AddSingleton<ISurveyKnowledgeStore>(new SurveyKnowledgeStore(connectionString));
 builder.Services.AddSingleton<ISurveyKnowledgeSource, SurveyKnowledgeSource>();
 builder.Services.AddSingleton<ISurveyKnowledgeBuilder, SurveyKnowledgeBuilder>();
 builder.Services.AddHostedService<SurveyKnowledgeWorker>();
@@ -241,18 +242,5 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 app.Run();
-
-static string? GetConnectionString(ISettingsService settings)
-{
-    var template = settings.GetSetting("DbTemplate");
-    var server = settings.GetSetting("Server1");
-    if (string.IsNullOrWhiteSpace(template) || string.IsNullOrWhiteSpace(server)) return null;
-
-    return template
-        .Replace("[SERVER]", settings.GetEncryptedSetting("Server1"))
-        .Replace("[DATABASE]", settings.GetSetting("DatabaseName"))
-        .Replace("[USER]", settings.GetEncryptedSetting("User1"))
-        .Replace("[PASSWORD]", settings.GetEncryptedSetting("Password1"));
-}
 
 public partial class Program { }

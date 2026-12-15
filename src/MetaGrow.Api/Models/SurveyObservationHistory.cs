@@ -1,6 +1,6 @@
 namespace MetaGrow.Api.Models;
 
-// SQLite-only matching features. A location, score or source identifier must never enter the model's history.
+// Private matching features. A location, score or source identifier must never enter the model's history.
 internal sealed record SurveySignal(bool Note, string Spread, string Direction, Dictionary<string, double> Values);
 internal sealed record SurveyProfile(Dictionary<string, SurveySignal> Signals, Dictionary<string, string[]> Links);
 internal sealed record SurveyPeer(DateOnly Day, bool SameSite, double Fit, SurveyProfile Profile);

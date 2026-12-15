@@ -107,8 +107,8 @@ Environment variables use `__` for `:`. The API and Web load the shared defaults
 | `MySettings__DatabaseName` | API and Web | Plain database name; checked-in settings use `metagrow` |
 | `MySettings__Server1`, `MySettings__User1`, `MySettings__Password1` | API and Web | Encrypted SQL host, login and password, decrypted by `SettingsService` |
 | `ConnectionStrings__DefaultConnection` | API and Web | Fallback only when the encrypted template/server configuration is absent; does not override populated `MySettings` |
-| `ConnectionStrings__SurveyKnowledgeReadOnly` | API only | Dedicated read-only totalgs connection. In Production, supplying this secret enables the 05:00 Brisbane survey graph refresh. |
-| `SurveyKnowledge__StoragePath` | API only | Optional private directory outside the release. Defaults to `%ProgramData%\MetaGrow\SurveyKnowledge` on Windows. See [server setup and verification](tools/MetaGrow.SurveyKnowledge/Next/README.md#server-refresh). |
+| `TgsApiDbConnectionString` | API only | Reuses TgsApi.Core’s existing encrypted `totalgs` setting for the daily survey refresh at 05:00 Brisbane time. Production enables the job when the API can read this setting. |
+| `SurveyKnowledge__Enabled` | API only | Optional override for the daily SQL Server refresh. The graph lives in the existing MetaGrow database. See [setup and verification](tools/MetaGrow.SurveyKnowledge/Next/README.md#server-refresh). |
 | `Jwt__SigningKey` | API | Private signing key of at least 64 characters |
 | `Jwt__Issuer`, `Jwt__Audience` | API | Defaults `MetaGrow.Api` and `MetaGrow.Web`; access/refresh lifetimes default to 15 minutes/7 days |
 | `Api__BaseUrl` | Web | MetaGrow API address, including the correct local or hosted origin |
@@ -184,6 +184,7 @@ Provision write access to `C:\Logs\MetaGrow`, the key directories and the applic
 
 - [Authentication architecture and role matrix](AUTHENTICATION.md)
 - [Soil and tissue reports and revision workflow](docs/soil-reports.md)
+- [Historical soil examples in MetaGrow SQL Server](docs/historical-soil-recommendations.md)
 - [Soil/tissue report definitions](docs/soil-report-definitions.md)
 - [Soil test template manager](docs/soil-test-template-manager.md)
 - [Block merge design](docs/block-merge-plan.md)

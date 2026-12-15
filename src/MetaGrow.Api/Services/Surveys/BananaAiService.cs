@@ -87,7 +87,7 @@ public sealed class BananaAiService(ITgsApiService _core, IOpenAiResponseService
         if (context.Facts.Count == 0) return new("", "", [], ["There are no usable notes, captions or readings."]);
         if (!context.HasPreviousScores) prior = null;
         var hash = BananaAiEvidence.Fingerprint(editor, sheet, report, prior);
-        var history = _history?.Find(editor.Survey, signals, cancellation);
+        var history = _history is null ? null : await _history.Find(editor.Survey, signals, cancellation);
         var input = MultiCropAiDraft.Input(context, history);
 
         // Re-read just before sending and verify the full source again before returning any wording.

@@ -1,20 +1,18 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ApiModels;
 using MetaGrow.Api.Models;
-using Microsoft.Data.Sqlite;
+using MetaGrow.Api.Data;
+using Microsoft.EntityFrameworkCore;
+using System.Data.Common;
 
 namespace MetaGrow.Api.Services.Surveys;
 
-/// <summary>Local, read-only retrieval. Historical reports can influence priority, never support a current claim.</summary>
-public sealed class SurveyObservationHistory(IConfiguration _configuration, IHostEnvironment _environment,
+/// <summary>Read-only MetaGrow history. Historical reports can influence priority, never support a current claim.</summary>
+public sealed class SurveyObservationHistory(ApplicationDbContext _database,
     ILogger<SurveyObservationHistory> _logger)
 {
-    // Resolve one immutable slot per lookup. The published reference remains available before the first sync.
-    private readonly SurveyKnowledgeStore _store = new(_configuration, _environment);
-
     internal const string _instructions = """
         For observations, first identify current crop stage, direct observations, exceptions and changes in matched readings.
         Give current field notes and photo captions priority. Group related observations and retain local scope and uncertainty.
@@ -30,7 +28,7 @@ public sealed class SurveyObservationHistory(IConfiguration _configuration, IHos
     internal static string Key(string scope, int id) => Convert.ToHexStringLower(SHA256.HashData(
         Encoding.UTF8.GetBytes(FormattableString.Invariant($"[\"{scope}\", {id}]"))));
 
-    internal SurveyHistoryContext? Find(GenericSurvey survey, SurveySignals signals, CancellationToken token)
+    internal async Task<SurveyHistoryContext?> Find(GenericSurvey survey, SurveySignals signals, CancellationToken token)
     {
         var crop = survey is MultiCropSurvey multi ? multi.CropTypeName : "Banana";
         if (string.IsNullOrWhiteSpace(crop) || survey.PropertyId <= 0) return null;
@@ -42,34 +40,20 @@ public sealed class SurveyObservationHistory(IConfiguration _configuration, IHos
         var day = DateOnly.FromDateTime(survey.SurveyDate);
         try
         {
-            var path = _store.ObservationPath();
-            if (!File.Exists(path)) return null;
-            // No pooling so a refreshed snapshot is visible immediately and its file can be replaced.
-            using var db = new SqliteConnection(new SqliteConnectionStringBuilder
-            {
-                DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 2
-            }.ToString());
-            db.Open();
-            using var cmd = db.CreateCommand();
-            cmd.CommandText = "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; SELECT format FROM manifest";
-            if (cmd.ExecuteScalar() as string != "survey-observations-v1") return null;
-            cmd.CommandText = """
-                SELECT site,app,visited,profile FROM survey
-                WHERE family=$family AND crop=$crop AND visited<$day AND available<$day AND available>=visited
-                    AND case_key<>$self
-                ORDER BY visited DESC,case_key DESC LIMIT 20000
-                """;
-            cmd.Parameters.AddWithValue("$family", family);
-            cmd.Parameters.AddWithValue("$crop", crop);
-            cmd.Parameters.AddWithValue("$day", day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-            cmd.Parameters.AddWithValue("$self", Key(family, survey.SurveyId));
-            using var reader = cmd.ExecuteReader();
+            var self = Key(family, survey.SurveyId);
+            // This projection never joins statement text, examples or author metadata into the editor.
+            var query = _database.Set<SurveyKnowledgeVisit>().AsNoTracking()
+                .Where(v => v.Family == family && v.Crop == crop && v.CaseKey != self &&
+                    v.Visited < day && v.Available < day && v.Available >= v.Visited)
+                .OrderByDescending(v => v.Visited).ThenByDescending(v => v.CaseKey)
+                .Take(20000).Select(v => new { v.SiteKey, v.ApplicationId, v.Visited, v.ProfileJson, v.Crop });
             var peers = new List<SurveyPeer>();
-            while (reader.Read())
+            await foreach (var visit in query.AsAsyncEnumerable().WithCancellation(token))
             {
-                token.ThrowIfCancellationRequested();
-                var prior = DateOnly.ParseExact(reader.GetString(2), "yyyy-MM-dd", CultureInfo.InvariantCulture);
-                var profile = JsonSerializer.Deserialize<SurveyProfile>(reader.GetString(3));
+                // Keep exact crop matching even if the database uses a case-insensitive collation.
+                if (visit.Crop != crop) continue;
+                var prior = visit.Visited;
+                var profile = JsonSerializer.Deserialize<SurveyProfile>(visit.ProfileJson);
                 // Skip malformed profiles without making the optional snapshot a dependency of the editor.
                 if (profile?.Signals is null || profile.Links is null || prior >= day ||
                     profile.Signals.Values.Any(s => s?.Values is null) || profile.Links.Values.Any(tags => tags is null)) continue;
@@ -80,14 +64,15 @@ public sealed class SurveyObservationHistory(IConfiguration _configuration, IHos
                     / (current.Count + profile.Signals.Count - shared.Length)
                     + (Math.Min(distance, 12 - distance) <= 1 ? .45 : 0)
                     + (shared.Any(t => t is "flowering" or "fruit set" or "flush" or "harvest" or "bunch initiation" or "ratoon" or "nurse suckers") ? .6 : 0)
-                    + (reader.GetInt32(1) == app ? .3 : 0);
-                peers.Add(new(prior, reader.GetString(0) == site, rank, profile));
+                    + (visit.ApplicationId == app ? .3 : 0);
+                peers.Add(new(prior, visit.SiteKey == site, rank, profile));
             }
             return Summarise(day, current, peers);
         }
-        catch (Exception error) when (error is SqliteException or IOException or InvalidDataException or JsonException or FormatException
+        catch (Exception error) when (error is DbException or IOException or InvalidDataException or JsonException or FormatException
             or InvalidOperationException or ArgumentException or OverflowException or UnauthorizedAccessException)
         {
+            token.ThrowIfCancellationRequested();
             _logger.LogWarning("Survey history unavailable ({Reason}). Using current evidence only.", error.GetType().Name);
             return null;
         }

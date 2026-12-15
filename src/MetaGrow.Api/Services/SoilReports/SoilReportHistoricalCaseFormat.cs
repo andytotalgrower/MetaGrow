@@ -5,9 +5,11 @@ using MetaGrow.Api.Models;
 
 namespace MetaGrow.Api.Services.SoilReports;
 
-/// <summary>Versions compact exports and compares exact case contents independently of SQLite page layout.</summary>
+/// <summary>Shared bounds, eligibility version and fingerprint for the offline export and MetaGrow.</summary>
 public static class SoilReportHistoricalCaseFormat
 {
+    public const int _maximumCases = 5_000;
+    public const int _maximumRows = 100_000;
     public const int _applicationId = 1296520008;
     public const int _schemaVersion = 1;
     public const string _exportRulesVersion = "soil-history-cases-v1";

@@ -8,7 +8,7 @@ sys.path.insert(0,str(_here.parent))
 from build import _study, _targets, _server, digest, receive
 
 _work=_study/"followup"
-# Server builds have a separate, private storage root and no writable study directory.
+# Server builds stream directly to the API and require no writable study directory.
 if not _server:
     _work.mkdir(parents=True,exist_ok=True)
 

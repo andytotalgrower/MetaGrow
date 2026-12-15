@@ -1,5 +1,7 @@
 using System.Data;
+using System.Security.Cryptography;
 using System.Text.Json;
+using Metagen.Shared.Services;
 using Microsoft.Data.SqlClient;
 
 namespace MetaGrow.Api.Services.Surveys;
@@ -13,22 +15,37 @@ internal interface ISurveyKnowledgeSource
 /// <summary>Stream the original refresh SELECTs directly to the builder without persisting raw survey text.</summary>
 internal sealed class SurveyKnowledgeSource(IConfiguration _configuration) : ISurveyKnowledgeSource
 {
-    internal static SqlConnectionStringBuilder ReadOnlyConnection(string? configured)
+    internal const string _connectionSetting = "TgsApiDbConnectionString";
+
+    internal static SqlConnectionStringBuilder ReadOnlyConnection(IConfiguration configuration)
     {
-        // Never reuse the application's migration connection. Provision this login with read permissions only.
-        if (string.IsNullOrWhiteSpace(configured)) throw new InvalidOperationException("Missing SurveyKnowledgeReadOnly connection.");
-        var settings = new SqlConnectionStringBuilder(configured)
+        var encrypted = configuration[_connectionSetting];
+        if (string.IsNullOrWhiteSpace(encrypted))
+            throw new InvalidOperationException($"{_connectionSetting} is not configured.");
+
+        // Match TgsApi.Core's repositories. Keep the mutable key index local to this background operation.
+        SqlConnectionStringBuilder settings;
+        try
         {
-            ApplicationIntent = ApplicationIntent.ReadOnly,
-            ApplicationName = "MetaGrow Survey Knowledge",
-            ConnectTimeout = 15,
-            ConnectRetryCount = 0,
-            Enlist = false,
-            PersistSecurityInfo = false
-        };
+            var encryption = new EncryptionService { KI = 5 };
+            settings = new SqlConnectionStringBuilder(encryption.Decrypt(encrypted));
+        }
+        catch (Exception error) when (error is FormatException or CryptographicException or ArgumentException)
+        {
+            // Decryption and connection parsing errors can contain sensitive input. Never log it or try plaintext.
+            throw new InvalidOperationException($"Invalid encrypted {_connectionSetting}.");
+        }
         if (!string.Equals(settings.InitialCatalog, "totalgs", StringComparison.OrdinalIgnoreCase) ||
             !string.IsNullOrWhiteSpace(settings.AttachDBFilename))
             throw new InvalidDataException("Expected the read-only survey catalogue.");
+
+        // The shared login can have write rights. Only the embedded SELECT batches below use this connection.
+        settings.ApplicationIntent = ApplicationIntent.ReadOnly;
+        settings.ApplicationName = "MetaGrow Survey Knowledge";
+        settings.ConnectTimeout = 15;
+        settings.ConnectRetryCount = 0;
+        settings.Enlist = false;
+        settings.PersistSecurityInfo = false;
         return settings;
     }
 
@@ -43,7 +60,7 @@ internal sealed class SurveyKnowledgeSource(IConfiguration _configuration) : ISu
 
     public async Task CopyCompleted(TextWriter writer, DateOnly through, CancellationToken token)
     {
-        var settings = ReadOnlyConnection(_configuration.GetConnectionString("SurveyKnowledgeReadOnly"));
+        var settings = ReadOnlyConnection(_configuration);
         await using var connection = new SqlConnection(settings.ConnectionString);
         await connection.OpenAsync(token);
         if (!string.Equals(connection.Database, "totalgs", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();

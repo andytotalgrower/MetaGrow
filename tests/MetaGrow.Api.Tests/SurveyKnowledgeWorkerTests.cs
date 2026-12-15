@@ -1,5 +1,6 @@
 using System.Text.Json;
-using ApiModels;
+using MetaGrow.Api.Models;
+using Metagen.Shared.Services;
 using MetaGrow.Api.Services.Surveys;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
@@ -10,36 +11,54 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace MetaGrow.Api.Tests;
 
 /// <summary>No host startup, real database, survey editor or model. Exercise only private synthetic snapshots.</summary>
-public sealed class SurveyKnowledgeWorkerTests : IDisposable
+public sealed class SurveyKnowledgeWorkerTests
 {
-    private readonly DirectoryInfo _temporary = Directory.CreateTempSubdirectory("survey-worker-");
     private readonly Clock _clock = new();
     private readonly Host _host = new();
     private readonly IConfiguration _settings;
-    private readonly SurveyKnowledgeStore _store;
+    private readonly TestStore _store = new();
 
     public SurveyKnowledgeWorkerTests()
     {
         _settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["SurveyKnowledge:Enabled"] = "true",
-            ["SurveyKnowledge:StoragePath"] = _temporary.FullName,
             // No server is contacted. The actual test source below has no SQL dependencies.
             ["SurveyKnowledge:PythonPath"] = OperatingSystem.IsWindows() ? null : "/usr/bin/python3"
         }).Build();
-        _store = new(_settings, _host);
     }
 
     private SurveyKnowledgeWorker Worker(ISurveyKnowledgeBuilder builder) =>
-        new(_store, builder, _clock, NullLogger<SurveyKnowledgeWorker>.Instance);
+        new(_store, builder, _settings, _host, _clock, NullLogger<SurveyKnowledgeWorker>.Instance);
 
     [Fact]
-    public void Dedicated_source_and_fixed_read_only_batches_only()
+    public void Refresh_decrypts_the_existing_tgs_setting_and_limits_the_connection_to_totalgs()
     {
-        Assert.Throws<InvalidOperationException>(() => SurveyKnowledgeSource.ReadOnlyConnection(null));
-        Assert.Throws<InvalidDataException>(() => SurveyKnowledgeSource.ReadOnlyConnection("Server=example;Database=MetaGrow"));
-        var settings = SurveyKnowledgeSource.ReadOnlyConnection("Server=example;Database=totalgs;Application Intent=ReadWrite");
+        // Use in-memory configuration only. Never open a connection or read the developer's environment.
+        var encryption = new EncryptionService { KI = 5 };
+        _settings["ConnectionStrings:DefaultConnection"] = "Server=example;Database=MetaGrow";
+        Assert.Throws<InvalidOperationException>(() => SurveyKnowledgeSource.ReadOnlyConnection(_settings));
+        _settings["TgsApiDbConnectionString"] = "Server=example;Database=totalgs;Password=private";
+        var error = Assert.Throws<InvalidOperationException>(() => SurveyKnowledgeSource.ReadOnlyConnection(_settings));
+        Assert.DoesNotContain("private", error.ToString());
+        _settings["TgsApiDbConnectionString"] = encryption.Encrypt("Server=example;Database=MetaGrow");
+        Assert.Throws<InvalidDataException>(() => SurveyKnowledgeSource.ReadOnlyConnection(_settings));
+        _settings["TgsApiDbConnectionString"] = encryption.Encrypt("Server=example;Database=totalgs;AttachDBFilename=local.mdf");
+        Assert.Throws<InvalidDataException>(() => SurveyKnowledgeSource.ReadOnlyConnection(_settings));
+        _settings["TgsApiDbConnectionString"] = encryption.Encrypt(
+            "Server=example;Database=totalgs;Application Intent=ReadWrite;Enlist=true;Persist Security Info=true");
+        var settings = SurveyKnowledgeSource.ReadOnlyConnection(_settings);
+        Assert.Equal("example", settings.DataSource);
+        Assert.Equal("totalgs", settings.InitialCatalog);
         Assert.Equal(ApplicationIntent.ReadOnly, settings.ApplicationIntent);
+        Assert.False(settings.Enlist);
+        Assert.False(settings.PersistSecurityInfo);
+    }
+
+    [Fact]
+    public void Shared_tgs_login_is_used_only_for_fixed_completed_survey_reads()
+    {
+        // The TGS login may also serve editors. Guard every embedded batch against accidental writes.
         var queries = SurveyKnowledgeSource.Batches().ToDictionary(p => p.Label, p => p.Query);
         Assert.Equal(13, queries.Count);
         Assert.Equal(queries["B"], queries["Bcheck"]);
@@ -54,17 +73,43 @@ public sealed class SurveyKnowledgeWorkerTests : IDisposable
     }
 
     [Fact]
-    public void Production_with_a_dedicated_connection_enables_refresh_and_requires_private_storage()
+    public void Production_reuses_tgs_configuration_without_additional_credentials()
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
-        var store = new SurveyKnowledgeStore(config, _host);
-        Assert.False(store.Enabled);
-        config["ConnectionStrings:SurveyKnowledgeReadOnly"] = "Server=example;Database=totalgs";
-        Assert.True(store.Enabled);
-        config["SurveyKnowledge:StoragePath"] = Path.Combine(_host.ContentRootPath, "wwwroot", "data");
-        Assert.Throws<InvalidDataException>(() => store.Root);
+        bool Enabled() => SurveyKnowledgeWorker.Enabled(config, _host);
+        Assert.False(Enabled());
+        config["TgsApiDbConnectionString"] = new EncryptionService { KI = 5 }.Encrypt("Server=example;Database=totalgs");
+        Assert.True(Enabled());
+        config["SurveyKnowledge:Enabled"] = "false";
+        Assert.False(Enabled());
+        config["SurveyKnowledge:Enabled"] = null;
         _host.EnvironmentName = "Development";
-        Assert.False(store.Enabled);
+        Assert.False(Enabled());
+        config["SurveyKnowledge:Enabled"] = "true";
+        Assert.True(Enabled());
+        config["TgsApiDbConnectionString"] = " ";
+        Assert.False(Enabled());
+    }
+
+    [Fact]
+    public async Task Production_worker_starts_with_the_tgs_setting_and_no_refresh_override()
+    {
+        // Exercise BackgroundService startup as well as Tick. The recording builder never contacts SQL.
+        _settings["SurveyKnowledge:Enabled"] = null;
+        _settings["TgsApiDbConnectionString"] = new EncryptionService { KI = 5 }.Encrypt("Server=example;Database=totalgs");
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        var builder = new RecordingBuilder();
+        using var worker = Worker(builder);
+        await worker.StartAsync(default);
+        try
+        {
+            await builder.Published.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(new DateOnly(2026, 12, 15), Assert.Single(builder.Days));
+        }
+        finally
+        {
+            await worker.StopAsync(default);
+        }
     }
 
     [Fact]
@@ -75,7 +120,9 @@ public sealed class SurveyKnowledgeWorkerTests : IDisposable
         await worker.Tick(default); // 04:59 Brisbane
         Assert.Empty(builder.Days);
         _clock.Advance(TimeSpan.FromMinutes(1));
-        using (_store.Lock()) await worker.Tick(default);
+        _store.Busy = true;
+        await worker.Tick(default);
+        _store.Busy = false;
         Assert.Empty(builder.Days);
         await worker.Tick(default);
         Assert.Equal(new DateOnly(2026, 12, 15), Assert.Single(builder.Days));
@@ -88,23 +135,38 @@ public sealed class SurveyKnowledgeWorkerTests : IDisposable
     }
 
     [Fact]
-    public async Task Actual_builder_activates_all_three_files_and_retries_a_changed_snapshot_without_losing_history()
+    public async Task Truncated_or_tampered_builder_output_cannot_be_published()
+    {
+        // Both a missing footer and a bad stream hash must fail before a SQL update starts.
+        var lines = string.Join("\n", new[] { "B", "M" }.Select(family =>
+        {
+            var key = SurveyObservationHistory.Key(family, 1);
+            return JsonSerializer.Serialize(new { key, family, interpretation = new { key } });
+        }));
+        await Assert.ThrowsAsync<InvalidDataException>(() => SurveyKnowledgeBatch.Read(new StringReader(lines), default));
+        var tampered = lines + "\n" + JsonSerializer.Serialize(new { complete = "invalid", linkedB = 1, linkedM = 1, B = 1, M = 1 });
+        await Assert.ThrowsAsync<InvalidDataException>(() => SurveyKnowledgeBatch.Read(new StringReader(tampered), default));
+    }
+
+    [Fact]
+    public async Task Builder_pipes_both_graphs_and_retries_a_changed_snapshot_without_losing_history()
     {
         var source = new SyntheticSource();
         var worker = Worker(new SurveyKnowledgeBuilder(source, _settings));
-        var history = new SurveyObservationHistory(_settings, _host, NullLogger<SurveyObservationHistory>.Instance);
         _clock.Advance(TimeSpan.FromHours(1));
         await worker.Tick(default);
         Assert.Equal(1, source.Calls);
-        var first = _store.Current();
-        Assert.NotNull(first);
-        Assert.Equal(new DateOnly(2026, 12, 15), first.Value.Day);
-        Assert.Equal(first.Value.Reference, _store.ObservationPath());
-        Assert.True(new FileInfo(first.Value.Reference).IsReadOnly);
-        var current = new BananaSurvey { SurveyId = 20, SurveyDate = new DateTime(2026, 12, 18), PropertyId = 5 };
-        var signals = new SurveySignals(1);
-        signals.Note(1, "Sigatoka");
-        Assert.Single(history.Find(current, signals, default)!.EarlierAtProperty);
+        var first = Assert.IsType<SurveyKnowledgeBatch>(_store.Batch);
+        Assert.Equal(2, first.Rows.Rows.Count);
+        Assert.Equal(2, first.Linked);
+        Assert.Equal(1, first.Bananas);
+        Assert.Equal(1, first.MultiCrop);
+        var key = SurveyObservationHistory.Key("B", 1);
+        using var row = JsonDocument.Parse((string)first.Rows.Rows.Find(key)!["Payload"]);
+        var profile = row.RootElement.GetProperty("profile").GetRawText();
+        Assert.Contains("Sigatoka", profile);
+        Assert.DoesNotContain("levels are low", profile);
+        Assert.Equal(SurveyObservationHistory.Key("site", 5), row.RootElement.GetProperty("site").GetString());
 
         // Simulate a reopen between the initial header read and the final membership check.
         source.Changed = true;
@@ -112,16 +174,15 @@ public sealed class SurveyKnowledgeWorkerTests : IDisposable
         await worker.Tick(default);
         await worker.Tick(default);
         Assert.Equal(2, source.Calls);
-        Assert.Equal(first, _store.Current());
+        Assert.Same(first, _store.Batch);
         source.Changed = false;
         source.Property = 6;
         _clock.Advance(TimeSpan.FromMinutes(30));
         await worker.Tick(default);
         Assert.Equal(3, source.Calls);
-        Assert.NotEqual(first.Value.Reference, _store.ObservationPath());
-        Assert.Equal(new DateOnly(2026, 12, 16), _store.Current()!.Value.Day);
-        Assert.Empty(history.Find(current, signals, default)!.EarlierAtProperty);
-        Assert.True(File.Exists(first.Value.Reference));
+        Assert.NotSame(first, _store.Batch);
+        Assert.Equal(new DateOnly(2026, 12, 16), _store.Day);
+        Assert.Contains(SurveyObservationHistory.Key("site", 6), (string)_store.Batch!.Rows.Rows.Find(key)!["Payload"]);
     }
 
     private sealed class SyntheticSource : ISurveyKnowledgeSource
@@ -151,17 +212,33 @@ public sealed class SurveyKnowledgeWorkerTests : IDisposable
         }
     }
 
-    // Minimal manifests isolate schedule tests from the actual subprocess test above.
+    // Simulate SQL's application lock and commit boundary without writing to an operational database.
+    private sealed class TestStore : ISurveyKnowledgeStore
+    {
+        public bool Busy { get; set; }
+        public DateOnly Day { get; private set; }
+        public SurveyKnowledgeBatch? Batch { get; private set; }
+
+        public async Task<bool> Refresh(DateOnly day, Func<CancellationToken, Task<SurveyKnowledgeBatch>> build, CancellationToken token)
+        {
+            if (Busy) return false;
+            if (day <= Day) return true;
+            Batch = await build(token);
+            Day = day;
+            return true;
+        }
+    }
+
     private sealed class RecordingBuilder : ISurveyKnowledgeBuilder
     {
         public List<DateOnly> Days { get; } = [];
-        public async Task Build(string root, DateOnly day, CancellationToken token)
+        public TaskCompletionSource Published { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<SurveyKnowledgeBatch> Build(DateOnly day, CancellationToken token)
         {
             Days.Add(day);
-            var folder = Directory.CreateDirectory(Path.Combine(root, "a"));
-            foreach (var name in new[] { "SurveyKnowledge.sqlite", "SurveyExamples.sqlite", "SurveyObservations.sqlite" })
-                await File.WriteAllTextAsync(Path.Combine(folder.FullName, name), "synthetic", token);
-            await File.WriteAllTextAsync(Path.Combine(root, "current.json"), JsonSerializer.Serialize(new { slot = "a", asOf = day }), token);
+            Published.TrySetResult();
+            // Scheduling only. The separate process test exercises the graph protocol.
+            return Task.FromResult<SurveyKnowledgeBatch>(null!);
         }
     }
 
@@ -180,10 +257,4 @@ public sealed class SurveyKnowledgeWorkerTests : IDisposable
         public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 
-    public void Dispose()
-    {
-        // The generated SQLite files are deliberately read-only on Windows.
-        foreach (var file in _temporary.EnumerateFiles("*", SearchOption.AllDirectories)) file.IsReadOnly = false;
-        _temporary.Delete(recursive: true);
-    }
 }

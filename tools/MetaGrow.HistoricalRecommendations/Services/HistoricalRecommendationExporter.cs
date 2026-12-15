@@ -3,14 +3,11 @@ using System.Security.Cryptography;
 using MetaGrow.Api.Models;
 using MetaGrow.Api.Services.SoilReports;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.FileProviders;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MetaGrow.HistoricalRecommendations.Services;
 
-/// <summary>Offline export only: the web application retains a strictly read-only library service.</summary>
+/// <summary>Build a verified private transfer file from the untouched original graph.</summary>
 public sealed class HistoricalRecommendationExporter
 {
     public async Task<HistoricalRecommendationExportResult> ExportAsync(string sourcePath, string outputPath,
@@ -25,7 +22,7 @@ public sealed class HistoricalRecommendationExporter
             throw new ArgumentException("Choose a new output file in an existing directory, distinct from the original archive.");
         EnsureGraphSource(sourcePath);
         var original = await Load(sourcePath, cancellationToken);
-        // The production store safely returns empty on failures. An export must fail rather than silently
+        // The archive reader safely returns empty on failures. An export must fail rather than silently
         // replace a working library with an empty result from a missing, damaged or ineligible source.
         if (original.SourceHash.Length != 64 || original.Cases.Count == 0)
             throw new InvalidDataException("The source archive did not return usable cases.");
@@ -44,7 +41,7 @@ public sealed class HistoricalRecommendationExporter
             var compact = await Load(temporaryPath, cancellationToken);
             if (compact.Cases.Count != original.Cases.Count
                 || SoilReportHistoricalCaseFormat.Fingerprint(compact.Cases) != projectionHash)
-                throw new InvalidDataException("Compact export did not return identical cases through the production reader.");
+                throw new InvalidDataException("Compact export did not return identical cases through the archive reader.");
             var sourceHashAfter = await Hash(sourcePath, cancellationToken);
             if (sourceState != State(sourcePath) || sourceHashAfter != original.SourceHash)
                 throw new InvalidDataException("The source archive changed during export.");
@@ -199,9 +196,7 @@ public sealed class HistoricalRecommendationExporter
     }
 
     private static Task<SoilReportHistoricalCaseSnapshot> Load(string path, CancellationToken cancellationToken) =>
-        new SoilReportHistoricalCaseStore(new ConfigurationBuilder().AddInMemoryCollection(
-            new Dictionary<string, string?> { ["MetaGrow:HistoricalRecommendationsPath"] = path }).Build(),
-            new ExportEnvironment(Path.GetDirectoryName(path)!), NullLogger<SoilReportHistoricalCaseStore>.Instance).LoadAsync(cancellationToken);
+        new HistoricalArchiveReader(path, NullLogger<HistoricalArchiveReader>.Instance).LoadAsync(cancellationToken);
 
     private static SourceState State(string path)
     {
@@ -218,14 +213,6 @@ public sealed class HistoricalRecommendationExporter
     }
 
     private sealed record SourceState(long Length, DateTime LastWriteUtc, DateTime CreatedUtc, FileAttributes Attributes);
-
-    private sealed class ExportEnvironment(string _contentRoot) : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = "OfflineExport";
-        public string ApplicationName { get; set; } = "MetaGrow.HistoricalRecommendations";
-        public string ContentRootPath { get; set; } = _contentRoot;
-        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
-    }
 }
 
 /// <summary>Aggregate verification only; do not export customer/case content into maintenance logs.</summary>

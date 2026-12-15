@@ -1,6 +1,6 @@
 # Survey knowledge, phases 4–7
 
-MetaGrow.Api runs a daily background job for the banana and multi-crop survey editors. The job uses fixed read-only SELECTs against totalgs. It rebuilds private SQLite files on the server and makes no changes to surveys or SQL Server databases. It runs independently of editing and QA and makes no OpenAI requests.
+MetaGrow.Api runs a daily background job for the banana and multi-crop survey editors. The job uses fixed read-only SELECTs against totalgs. It writes the derived graph to MetaGrow SQL Server. All survey records in totalgs remain untouched. It runs independently of editing and QA and makes no OpenAI requests.
 
 ## Results on 15 December 2026
 
@@ -18,56 +18,38 @@ On the 40 new visits the history version covered 25 of 85 submitted key topics a
 
 ### Release setup
 
-1. Publish MetaGrow.Api with the normal Windows x64 profile and deploy the complete output, including `SurveyBuilder`. The build packages the [Python runtime](https://www.nuget.org/packages/python/3.15.3) alongside the scripts. The service identity needs permission to execute it. There is no scheduled PowerShell task, desktop dependency or separate interpreter installation on Windows x64. Other platforms require an absolute `SurveyKnowledge__PythonPath` to a Python 3.11+ interpreter with SQLite.
-2. Set the API-only secret `ConnectionStrings__SurveyKnowledgeReadOnly` to a SQL Server connection string with database `totalgs`. Use a dedicated identity with read-only access to the tables in [the fixed query list](RefreshQueries.json) and access to the two existing survey score functions. Keep the actual connection string out of Git, logs and Web settings. The client requests read-only intent. SQL permissions enforce the access boundary. The worker has no fallback to an application or migration connection.
-3. Provision `%ProgramData%\MetaGrow\SurveyKnowledge` on Windows or set `SurveyKnowledge__StoragePath` to a dedicated absolute path outside the application and any public web directory. Give the API identity modify access there and restrict other access to authorised administrators. Allow space for two complete generations, a staging copy and temporary SQLite work. For multiple instances use the same private directory with shared file locking and atomic rename support.
-4. In Production the dedicated connection enables the worker automatically. Other environments require `SurveyKnowledge__Enabled=true`. Set it to `false` to suspend the job. Keep the API process running overnight for the scheduled time. If IIS starts it later that day, the worker checks for a missed refresh immediately. Restart the API after changing settings.
+1. Publish MetaGrow.Api with the normal Windows x64 profile. Deploy the complete output including `SurveyBuilder` and allow the service identity to execute its bundled Python runtime. Other platforms require an absolute `SurveyKnowledge__PythonPath` to a Python 3.11+ interpreter.
+2. The API applies EF migration `20261215045919_AddSurveyKnowledge` to the configured MetaGrow database at startup if it is pending. The API uses that same database for refreshes and suggestion history. The [soil library](../../../docs/historical-soil-recommendations.md) uses separate tables and needs no daily refresh. Survey SQLite files and the old private refresh directory are no longer used.
+3. The worker uses TgsApi.Core’s existing encrypted `TgsApiDbConnectionString`. It checks the source database is `totalgs`, requests read-only intent and runs only the [fixed SELECT queries](RefreshQueries.json). The shared login retains its existing SQL permissions. The builder receives source data and returns the derived graph through private pipes. It receives no credentials.
+4. In Production, the job starts automatically if that setting is available. Other environments require `SurveyKnowledge__Enabled=true`. Set it to `false` to suspend scheduled refresh without interrupting history lookups. Keep the API process running overnight for the scheduled time. No separate scheduled task is needed.
 
-### Schedule and verification
+### Storage and verification
 
-The worker checks the Brisbane date every minute from 05:00 onward. It takes an exclusive lease, then rechecks the active manifest. A successful generation for the day survives restarts. The extraction checks membership and header versions again after reading the details. The API pipes the batches directly to the isolated builder and keeps credentials and raw output out of the child environment and logs.
+The worker checks the Brisbane day from 05:00 onward and catches up on a later start. An exclusive SQL application lock coordinates instances. Two reads of completed survey headers must agree. The worker recomputes the profiles, checks the stream digest, compares per-visit hashes and sends only new or changed payloads to SQL Server. A correction to one visit can change the profile of a later visit. A reopened visit drops out of the graph.
 
-The builder stages and checks `SurveyKnowledge.sqlite`, `SurveyExamples.sqlite` and `SurveyObservations.sqlite` before atomically replacing `current.json`. The editor reads only the observation file in the selected slot. Each refresh includes newly completed reports, withdraws reopened surveys and recomputes corrected entries. An interrupted build leaves the prior generation in use. Failures are logged and retried after 30 minutes during the daily window. The build timeout is one hour.
+The transaction verifies visit and relationship counts before committing. Failure preserves the previous graph and triggers a retry after 30 minutes. The host logs **Published verified survey graph in MetaGrow** on success. Check the most recent successful Brisbane date and counts in the MetaGrow database using the API identity.
 
-After release, check the MetaGrow.Api log for **Published verified survey graph** and confirm the manifest has today's Brisbane date, nonzero counts for B and M, and all three hashes. The following PowerShell check reads the files only. Substitute the configured storage path if needed.
-
-```powershell
-$root = Join-Path $env:ProgramData 'MetaGrow\SurveyKnowledge'
-$active = Get-Content -LiteralPath (Join-Path $root 'current.json') -Raw | ConvertFrom-Json
-$active | Select-Object asOf,slot,counts,changes
-foreach ($file in 'SurveyKnowledge.sqlite','SurveyExamples.sqlite','SurveyObservations.sqlite') {
-    $path = Join-Path $root $active.slot $file
-    if ((Get-FileHash -LiteralPath $path).Hash -ne $active.sha256.$file) { throw "Checksum mismatch for $file" }
-    Get-Item -LiteralPath $path | Select-Object Name,Length,IsReadOnly
-}
+```sql
+SELECT TOP (7) Day, CompletedUtc, BananaVisits, MultiCropVisits, LinkedVisits,
+       Signals, Statements, Mentions, Added, Revised, Removed
+FROM SurveyKnowledgeRefreshes
+ORDER BY Day DESC;
 ```
 
-The API can use its read-only release copy until the first successful refresh. The production path then takes precedence over the initial copy, including an initial copy set with `MetaGrow__SurveyObservationsPath`. No redeploy is needed to pick up a later generation.
+| MetaGrow table | Purpose |
+|---|---|
+| `SurveyKnowledgeVisits` | Hashed visit and property keys, dates, crop, application, hashes and prose-free observation profiles |
+| `SurveyKnowledgeDetails` | Private interpretation, preferred style indicator, matched topics and screened examples |
+| `SurveyKnowledgeSignals` | Visit-local block ordinals, field sources, topics and qualifiers |
+| `SurveyKnowledgeStatements` | Ordered sections, classification and permitted excerpts |
+| `SurveyKnowledgeMentions` | Links from statements to topics |
+| `SurveyKnowledgeRefreshes` | One completion record per successful Brisbane day |
 
-## Offline study and release seed
+Only the first table feeds the report and editor. Historical prose stays out of prompts. Protect the SQL tables and backups as private customer information. A missing reference leaves current-visit drafting available.
 
-The desktop automation is paused. The optional local rebuild remains available for offline analysis. Run it from the MetaGrow repository root with PowerShell 7, the TgsApi.Core Debug assembly, its configured environment and Python 3.11 or newer.
+### One-time conversion
 
-```powershell
-& .\tools\MetaGrow.SurveyKnowledge\Next\Refresh-Surveys.ps1
-$root = 'src/MetaGrow.Api/App_Data/References/SurveyCurrent'
-$active = Get-Content -LiteralPath (Join-Path $root 'current.json') -Raw | ConvertFrom-Json
-Get-ChildItem -LiteralPath (Join-Path $root $active.slot) | Select-Object Name,Length,IsReadOnly
-```
-
-The manifest identifies slot a or b, date, hashes, changes and counts. Each family has two counts, total written visits then visits in the compact index. The inactive slot is the previous pair. The first refresh starts a full snapshot. Later refreshes recompute the complete membership so reopened reports and corrected child records can be reflected. A changed projection can also affect the number of revisions. A lease prevents overlapping runs. The source membership and timestamps must agree before and after extraction. The update checks both databases and atomically switches the pair's manifest, then builds and verifies the read-only editor file separately. A failed staging run leaves the last valid pair in use. A changed child record without a parent timestamp cannot be detected mid-read and is picked up at the next rebuild.
-
-Eligible reports have status 100, a visit date through the local day, usable written content and a valid recorded availability date. Old multi-crop blocks retain topic membership in the daily graph even if the block is now inactive. Numeric scores are omitted for retired definitions. The archive includes pseudonymous site and survey keys, field signals, statements, topic links, screened sentences and a per-visit interpretation profile. A profile has comparable measurements, evidence distribution, stages and historical language markers. The compact index includes a historical graph checksum. The subject-level data and both slots stay outside Git and the web root. Restrict filesystem access to authorised staff.
-
-### Optional initial reference
-
-The daily refresh builds `src/MetaGrow.Api/App_Data/References/SurveyObservations.sqlite` from the verified active graph. The file contains pseudonymous keys, dates, crop and application, numerical measurements, controlled topic names and reporting tags. Keep it server-side. Its replacement is atomic and a failed rebuild leaves the last editor file in place. Run the following from the repository root to rebuild just this file from an existing verified snapshot without contacting SQL Server or OpenAI.
-
-```powershell
-python -X utf8 tools/MetaGrow.SurveyKnowledge/Next/runtime.py
-```
-
-The API publish copies the read-only editor file when present. Both local SurveyCurrent slots, the original graph and the examples stay private. A missing or unreadable reference leaves the current-visit evidence available. The rolling graph includes former test reports and must be kept separate from blind trials.
+For an existing installation with a verified rolling snapshot, see [the importer](../../MetaGrow.SurveyKnowledgeImport/README.md). A populated database needs no manual import at release. The frozen study excludes target reports and is unsuitable for bootstrapping.
 
 ## Design
 

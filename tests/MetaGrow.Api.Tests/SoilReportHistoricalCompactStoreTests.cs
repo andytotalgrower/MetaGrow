@@ -3,10 +3,8 @@ using System.Text;
 using System.Text.Json;
 using MetaGrow.Api.Models;
 using MetaGrow.Api.Services.SoilReports;
+using MetaGrow.HistoricalRecommendations.Services;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.FileProviders;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MetaGrow.Api.Tests;
@@ -196,7 +194,7 @@ public sealed class SoilReportHistoricalCompactStoreTests
     private static string FileHash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
 
     /// <summary>Every write is confined to this fixture's synthetic temporary database.</summary>
-    private sealed class CompactDatabase : IDisposable
+    internal sealed class CompactDatabase : IDisposable
     {
         public const string _originalSourceHash = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
         private readonly bool _constrained;
@@ -212,9 +210,7 @@ public sealed class SoilReportHistoricalCompactStoreTests
             Rewrite();
         }
 
-        public SoilReportHistoricalCaseStore Store() => new(new ConfigurationBuilder().AddInMemoryCollection(
-            new Dictionary<string, string?> { ["MetaGrow:HistoricalRecommendationsPath"] = Path }).Build(),
-            new TestEnvironment(DirectoryPath), NullLogger<SoilReportHistoricalCaseStore>.Instance);
+        public HistoricalArchiveReader Store() => new(Path, NullLogger<HistoricalArchiveReader>.Instance);
 
         public void Rewrite()
         {
@@ -306,13 +302,5 @@ public sealed class SoilReportHistoricalCompactStoreTests
             { File.SetAttributes(filename, FileAttributes.Normal); File.Delete(filename); }
             Directory.Delete(DirectoryPath);
         }
-    }
-
-    private sealed class TestEnvironment(string _contentRoot) : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = "Testing";
-        public string ApplicationName { get; set; } = "MetaGrow.Api.Tests";
-        public string ContentRootPath { get; set; } = _contentRoot;
-        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 }

@@ -1,8 +1,8 @@
 # MetaGrow survey knowledge study
 
-See [the follow-up study and daily refresh](Next/README.md) for phases 4–7. The original two SQLite files remain frozen for the work described below. The current graph is a separate, rotating snapshot.
+See [the follow-up study and daily refresh](Next/README.md) for phases 4–7. The offline blind study keeps its own frozen inputs under `artifacts/survey-knowledge`. The production graph lives in MetaGrow SQL Server.
 
-This directory covers historical extraction, a read-only reference library and a four-version retrospective experiment. It does not register services in the API, change the editor, alter QA, save suggestions or schedule a job. It uses the same deployment pattern as the soil reference export. The files are installation-local. The API project only explicitly publishes its soil seed.
+This directory covers historical extraction, a read-only reference library and a four-version retrospective experiment. The original experiment is offline. MetaGrow.Api runs the [daily server refresh](Next/README.md#server-refresh) separately. The blind study files are excluded from publication and are never used as live graph input.
 
 ## Findings from 15 December 2026
 
@@ -48,7 +48,7 @@ python -X utf8 -m unittest discover -s $tool -v
 dotnet build "$tool/MetaGrow.SurveyKnowledge.csproj" --artifacts-path "$study/build"
 ```
 
-For a fresh private workspace without the reference files, create the two read-only files under the existing ignored MetaGrow reference directory. The frozen exclusion list in evaluation.json applies at extraction and selection. Use a new staged pair of files for any future refresh. Keep the old pair until the replacement passes the integrity, provenance and selection checks. No database or library refresh is triggered by ordinary report viewing.
+For a fresh private study, create the two read-only files under the ignored study directory. The frozen exclusion list in evaluation.json applies at extraction and selection. Use a new staged pair of files for any future experiment. Keep the old pair until the replacement passes the integrity, provenance and selection checks. Report viewing never reads these files.
 
 ```powershell
 & "$tool/Read-Surveys.ps1" -Mode Library | python -X utf8 "$tool/build.py"
@@ -58,7 +58,7 @@ python -X utf8 "$tool/review.py"
 python -X utf8 "$tool/audit.py"
 ```
 
-The two default filenames are SurveyKnowledge.sqlite and SurveyExamples.sqlite. A separate candidate can be produced by passing a new path to build.py and calling retrieval.compact with that source and a new destination. The audit.verify function accepts the two candidate paths. No in-place database migration is needed. The original experiment excludes the same 64 reports permanently. A different test cohort requires a new evaluation plan, date review, re-extraction and new blinded grades.
+The two offline study filenames are `artifacts/survey-knowledge/SurveyKnowledge.sqlite` and `artifacts/survey-knowledge/SurveyExamples.sqlite`. A separate candidate can be produced by passing a new path to build.py and calling retrieval.compact with that source and a new destination. The audit.verify function accepts the two candidate paths. No in-place database migration is needed. The original experiment excludes the same 64 reports permanently. A different test cohort requires a new evaluation plan, date review, re-extraction and new blinded grades.
 
 Before any paid calls, independently review the actual wording, field labels, crops and quotations in reviewed.json. The SHA-256 protects against changes after review. Only the local pack has slot IDs. The service receives the current object plus the appropriate references for that version. The runner uses the existing MetaGrow OpenAiResponseService with storage disabled and the current multi-crop validator. No web host starts. Locally saved de-identified drafts under artifacts support auditing, they are never copied into survey records.
 

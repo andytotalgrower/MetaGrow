@@ -12,8 +12,6 @@
     <!-- Microsoft.IdentityModel.Tokens otherwise pulls in the vulnerable 10.0.2 release. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.14" />
-    <!-- The historical corpus is queried through a strictly read-only SQLite connection, independently of application storage. -->
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.14">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -32,16 +30,13 @@
   <ItemGroup>
     <!-- Ship the starter directions inside the API as well as in the normal publish folder. -->
     <EmbeddedResource Include="ProductReferences/agronomist-directions.json" LogicalName="MetaGrow.ProductReferences.agronomist-directions.json" />
-    <!-- Publish only the compact runtime library; source archives and replacement files stay local and git-ignored. -->
-    <Content Remove="App_Data\ProductLibrary\**" />
+    <!-- All historical libraries live in MetaGrow. Never ship local import files or archives. -->
+    <Content Remove="App_Data\ProductLibrary\**;App_Data\References\**;Services\Surveys\SurveyTopics.json" />
+    <None Remove="App_Data\ProductLibrary\**;App_Data\References\**" />
     <InternalsVisibleTo Include="MetaGrow.Api.Tests" />
-    <None Remove="App_Data\ProductLibrary\**" />
-    <None Update="App_Data\References\SoilRecommendations.sqlite" CopyToOutputDirectory="Never" CopyToPublishDirectory="Always" />
-    <!-- Only the prose-free projection may leave the workstation. In particular, exclude current.json. -->
-    <Content Remove="App_Data\References\SurveyCurrent\**;Services\Surveys\SurveyTopics.json" />
-    <None Remove="App_Data\References\SurveyCurrent\**" />
+    <InternalsVisibleTo Include="MetaGrow.SurveyKnowledgeImport" />
+    <InternalsVisibleTo Include="MetaGrow.HistoricalRecommendations" />
     <EmbeddedResource Include="Services/Surveys/SurveyTopics.json" LogicalName="MetaGrow.SurveyTopics.json" />
-    <None Update="App_Data\References\SurveyObservations.sqlite" CopyToOutputDirectory="Never" CopyToPublishDirectory="Always" />
   </ItemGroup>
 
   <PropertyGroup>
@@ -51,8 +46,6 @@
     <UserSecretsId>aspnet-MetaGrow-Api-development</UserSecretsId>
   </PropertyGroup>
 
-  <!-- Preserve read-only output while allowing a later publish to replace an older library. -->
-  <Import Project="Build\HistoricalRecommendations.Publish.targets" />
   <!-- The scheduled refresh uses the same local builder as the offline verification suite. -->
   <Import Project="Build\SurveyKnowledge.targets" />
 

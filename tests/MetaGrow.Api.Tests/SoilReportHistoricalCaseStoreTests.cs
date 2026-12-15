@@ -1,10 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using MetaGrow.Api.Services.SoilReports;
+using MetaGrow.HistoricalRecommendations.Services;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.FileProviders;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MetaGrow.Api.Tests;
@@ -181,9 +178,7 @@ public sealed class SoilReportHistoricalCaseStoreTests
             CreateSchema();
         }
 
-        public SoilReportHistoricalCaseStore Store() => new(new ConfigurationBuilder().AddInMemoryCollection(
-            new Dictionary<string, string?> { ["MetaGrow:HistoricalRecommendationsPath"] = Path }).Build(),
-            new TestEnvironment(DirectoryPath), NullLogger<SoilReportHistoricalCaseStore>.Instance);
+        public HistoricalArchiveReader Store() => new(Path, NullLogger<HistoricalArchiveReader>.Instance);
 
         public SqliteConnection Open()
         {
@@ -264,13 +259,5 @@ public sealed class SoilReportHistoricalCaseStoreTests
             }
             Directory.Delete(DirectoryPath);
         }
-    }
-
-    private sealed class TestEnvironment(string _contentRoot) : IHostEnvironment
-    {
-        public string EnvironmentName { get; set; } = "Testing";
-        public string ApplicationName { get; set; } = "MetaGrow.Api.Tests";
-        public string ContentRootPath { get; set; } = _contentRoot;
-        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 }

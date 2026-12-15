@@ -1,6 +1,5 @@
 <Solution>
   <Folder Name="/Reference data/">
-    <File Path="src/MetaGrow.Api/App_Data/References/SoilRecommendations.sqlite" />
     <File Path="docs/historical-soil-recommendations.md" />
     <File Path="docs/ai-runbooks/rebuild-historical-recommendations.md" />
   </Folder>

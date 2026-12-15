@@ -22,13 +22,10 @@ public sealed class SoilReportHistoricalRecommendations(ISoilReportHistoricalCas
         if (!document.Options.IncludeSoil) return new() { Note = "Historical soil recommendations are not used for a tissue-only report." };
         try
         {
-            // These sources are independent: a missing seed file must not disable approved MetaGrow reports,
-            // and a temporary database failure must not discard otherwise usable SQLite precedents.
-            var seedTask = LoadOptional(_cases.LoadAsync, "SQLite", cancellationToken);
-            var approvedTask = LoadOptional(_approved.LoadAsync, "approved MetaGrow", cancellationToken);
-            await Task.WhenAll(seedTask, approvedTask);
-            var seed = await seedTask;
-            var approved = await approvedTask;
+            // The two stores share a scoped DbContext. Await each read separately so an unavailable
+            // import cannot suppress approved examples or cause overlapping EF operations.
+            var seed = await LoadOptional(_cases.LoadAsync, "imported soil", cancellationToken);
+            var approved = await LoadOptional(_approved.LoadAsync, "approved MetaGrow", cancellationToken);
             if (seed.Cases.Count == 0 && approved.Cases.Count == 0)
                 return new() { Note = "Historical examples are unavailable; suggestions use the current report." };
             // Bound both the private API request and pairwise ranking. Excluded blocks never seed retrieval.
@@ -200,6 +197,7 @@ public sealed class SoilReportHistoricalRecommendations(ISoilReportHistoricalCas
 
     private static SoilReportAiHistoricalReference Reference(Match match, string seedHash, DateTime retrieved, string actionOrigin = "") => new()
     {
+        // Signed receipts identify the original export and its digest, independent of its current storage.
         CaseId = match.Case.CaseId, SourceKind = match.Case.Report is null ? "sqlite" : "metagrow-approved",
         ReportSurveyId = match.Case.Report?.SurveyId, ReportRevisionId = match.Case.Report?.RevisionId, ActionOrigin = actionOrigin,
         CorpusHash = match.Case.Report?.RevisionHash ?? seedHash,
