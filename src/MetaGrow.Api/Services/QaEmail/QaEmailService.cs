@@ -116,8 +116,9 @@ public sealed class QaEmailService(ApplicationDbContext _db, ITgsApiService _tgs
         var path = kind == "soil" ? $"/surveys/samples/{id}/soil-report" : $"/surveys/{kind}/{id}/report";
         var label = kind switch { "soil" => "Soil report", "banana" => "Banana report", _ => "Multi-crop report" };
         var requester = string.IsNullOrWhiteSpace(sender.StaffName) ? sender.Email.Trim() : sender.StaffName.Trim();
-        receipt.Outcome = await _mail.Send(sender.Email.Trim(), selected.Email, requester, selected.Name,
-            $"{label} #{id} · {report.Property}", path);
+        // The receipt always identifies the nominated reviewer, including during temporary monitoring.
+        receipt.Outcome = await _mail.Send(kind, sender.Email.Trim(), selected.Email, requester, selected.Name,
+            $"{label} #{id}", report.Property, path);
         receipt.UpdatedUtc = _clock.GetUtcNow().UtcDateTime;
         await _db.SaveChangesAsync();
         return Describe(options, receipt);

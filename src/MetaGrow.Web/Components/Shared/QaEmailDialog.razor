@@ -18,15 +18,18 @@
         @if (!_version.HasValue && !string.IsNullOrEmpty(WorkflowError)) { <p role="alert">@WorkflowError</p> }
     </BodyContentTemplate>
     <FooterContentTemplate>
-        @if (!_version.HasValue)
-        {
-            <DxButton Text="Submit for QA" Enabled="@(!_busy && CanSubmit)" Click="Submit" />
-        }
-        else if ((_options?.Outcome is null or "Failed") && !string.IsNullOrWhiteSpace(_recipient))
-        {
-            <DxButton Text="@(_options?.Outcome == "Failed" ? "Retry email" : "Send QA email")" Enabled="@(!_busy)" Click="Send" />
-        }
-        <DxButton Text="@(_version.HasValue ? "Close" : "Cancel")" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => Closed.InvokeAsync())" />
+        @* Keep the actions spaced when the footer switches from submission to email retry. *@
+        <div class="mg-field-dialog-actions">
+            @if (!_version.HasValue)
+            {
+                <DxButton Text="Submit for QA" Enabled="@(!_busy && CanSubmit)" Click="Submit" />
+            }
+            else if ((_options?.Outcome is null or "Failed") && !string.IsNullOrWhiteSpace(_recipient))
+            {
+                <DxButton Text="@(_options?.Outcome == "Failed" ? "Retry email" : "Send QA email")" Enabled="@(!_busy)" Click="Send" />
+            }
+            <DxButton Text="@(_version.HasValue ? "Close" : "Cancel")" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => Closed.InvokeAsync())" />
+        </div>
     </FooterContentTemplate>
 </DxPopup>
 

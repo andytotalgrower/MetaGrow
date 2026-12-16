@@ -5,19 +5,32 @@ using Azure.Core;
 namespace MetaGrow.Api.Services.QaEmail;
 
 /// <summary>QA has one shared sender. Replies go directly to the requesting survey agronomist.</summary>
-public sealed class QaMailbox(HttpClient _http, TokenCredential _credential, IConfiguration _config, ILogger<QaMailbox> _log)
+public sealed class QaMailbox(HttpClient _http, TokenCredential _credential, IConfiguration _config, ILogger<QaMailbox> _log, TimeProvider _clock)
 {
     private const string _senderMailbox = "donotreply@metagen.com.au";
 
-    internal async Task<string> Send(string replyTo, string to, string senderName, string recipientName, string report, string path)
+    internal async Task<string> Send(string kind, string replyTo, string to, string senderName, string recipientName,
+        string reportNumber, string property, string path)
     {
         var link = new Uri(new Uri(_config["WebBaseUrl"]!), path).AbsoluteUri;
         static string Html(string text) => WebUtility.HtmlEncode(text);
-        var content = $"<p>Hi {Html(recipientName)},</p><p>Can you please QA this report for me as soon as possible?</p>" +
-            $"<p><a href=\"{Html(link)}\">Open {Html(report)} in MetaGrow</a></p><p>Thanks,<br>{Html(senderName)}</p>";
+        // Keep the original subject and soil message while giving survey reports a separate property heading.
+        var report = $"{reportNumber} · {property}";
+        var isSurvey = kind is "banana" or "multicrop";
+        var content = isSurvey
+            ? SurveyQaEmail.Render(senderName, recipientName, reportNumber, property, link)
+            : $"<p>Hi {Html(recipientName)},</p><p>Can you please QA this report for me as soon as possible?</p>" +
+              $"<p><a href=\"{Html(link)}\">Open {Html(report)} in MetaGrow</a></p><p>Thanks,<br>{Html(senderName)}</p>";
         using var request = new HttpRequestMessage(HttpMethod.Post,
             $"https://graph.microsoft.com/v1.0/users/{Uri.EscapeDataString(_senderMailbox)}/sendMail");
+        // Check the fixed cutoff on each send, including retries. Never copy soil requests or duplicate the reviewer.
+        var monitor = _config["QaEmail:MonitoringBcc"]?.Trim();
+        var copyMonitor = isSurvey &&
+            !string.IsNullOrEmpty(monitor) && !monitor.Equals(to, StringComparison.OrdinalIgnoreCase) &&
+            DateTimeOffset.TryParse(_config["QaEmail:MonitoringUntil"], out var until) && _clock.GetUtcNow() < until;
         request.Content = JsonContent.Create(new { message = new { subject = $"QA requested by {senderName} — {report}",
+            attachments = isSurvey ? new[] { SurveyQaEmail.LogoAttachment() } : [],
+            bccRecipients = copyMonitor ? new[] { new { emailAddress = new { address = monitor } } } : [],
             replyTo = new[] { new { emailAddress = new { address = replyTo, name = senderName } } },
             body = new { contentType = "HTML", content }, toRecipients = new[] { new { emailAddress = new { address = to } } } }, saveToSentItems = true });
         // A credential failure happens before delivery is attempted and can safely be retried.
