@@ -1,3 +1,8 @@
 .shared-report-state { align-items: center; display: flex; flex-direction: column; gap: 0.8rem; justify-content: center; min-height: 65vh; text-align: center; }
 .shared-report-state h1 { margin-bottom: 0; }
 .shared-report-state p { color: var(--dxds-color-content-neutral-subdued-rest); max-width: 38rem; }
+
+/* Only soil reports need a separate toolbar outside the shared report component. */
+.soil-share-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; }
+.soil-share-toolbar ::deep .report-photo-print-layout { width:11rem; }
+@media print { .soil-share-toolbar { display:none; } }

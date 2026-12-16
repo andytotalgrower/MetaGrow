@@ -1,0 +1,80 @@
+@using MetaGrow.Shared.Models
+@inject IJSRuntime _js
+@inject IToastNotificationService _toasts
+@implements IAsyncDisposable
+
+@* The caller supplies its own staff download route. Shared reports always use the restricted endpoint. *@
+@if (!PrintLayout)
+{
+    <DxToastProvider Name="@_provider" StickToViewport="true" />
+    <DxButton Text="Download all (.zip)" IconCssClass="oi oi-cloud-download" Enabled="@(!_busy)" Click="@(() => Fetch(null))" />
+    @if (_busy) { <AppLoadingPanel Text="Preparing documents…" /> }
+}
+@foreach (var item in Items.Where(item => !PrintLayout || item.Share))
+{
+    <div class="attachment-row" @key="item.Id">
+        <div>
+            <strong>@item.Title</strong>
+            @if (!item.Share) { <span class="staff-only">Staff only</span> }
+            <small>@item.FileName · @(Math.Max(1, (item.Size + 1023) / 1024).ToString("N0")) KB</small>
+            @if (item.Description.Length > 0) { <p>@item.Description</p> }
+        </div>
+        @if (!PrintLayout)
+        {
+            <div class="document-actions">
+                @if (item.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                {
+                    <DxButton Text="View PDF" Enabled="@(!_busy)" Click="@(() => Fetch(item, true))" />
+                }
+                <DxButton Text="Download" Enabled="@(!_busy)" RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => Fetch(item))" />
+            </div>
+        }
+    </div>
+}
+@if (_previewUrl is not null)
+{
+    <DxPopup Visible="true" VisibleChanged="@(async (bool visible) => { if (!visible) await ReleasePreview(); })" HeaderText="@_title" Width="1100px" MaxWidth="95vw">
+        <BodyContentTemplate><iframe src="@_previewUrl" title="@_title" class="document-preview"></iframe></BodyContentTemplate>
+    </DxPopup>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ReportAttachment> Items { get; set; } = [];
+    [Parameter, EditorRequired] public string StaffPath { get; set; } = "";
+    [Parameter, EditorRequired] public string ArchiveName { get; set; } = "";
+    [Parameter] public bool PrintLayout { get; set; }
+    [CascadingParameter(Name = "ReportShareId")] public Guid? ShareId { get; set; }
+    private readonly string _provider = $"documents-{Guid.NewGuid():N}";
+    private bool _busy;
+    private string? _previewUrl;
+    private string _title = "";
+
+    private async Task Fetch(ReportAttachment? item, bool preview = false)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var path = ShareId.HasValue ? $"/downloads/shared/{ShareId}" : StaffPath;
+            if (item is not null) path += "/" + item.Id;
+            _title = item?.Title ?? "";
+            _previewUrl = await _js.InvokeAsync<string?>("metaGrowReportSharing.attachment", path, ShareId.HasValue, item?.FileName ?? ArchiveName, preview);
+        }
+        catch (Exception error) when (error is JSException or OperationCanceledException)
+        {
+            _toasts.ShowToast(new ToastOptions { ProviderName = _provider, Title = "Document unavailable",
+                Text = "Reopen the report and check that your link is still active.", RenderStyle = ToastRenderStyle.Danger });
+        }
+        finally { _busy = false; }
+    }
+
+    // Revoke temporary PDF URLs on both popup close and report navigation.
+    private async Task ReleasePreview()
+    {
+        if (_previewUrl is not { } url) return;
+        _previewUrl = null;
+        try { await _js.InvokeVoidAsync("URL.revokeObjectURL", url); }
+        catch (JSDisconnectedException) { }
+    }
+    public async ValueTask DisposeAsync() => await ReleasePreview();
+}

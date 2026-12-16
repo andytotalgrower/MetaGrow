@@ -11,7 +11,8 @@ public sealed record SoilReportActor(string Id, string Email, bool IsAdmin);
 
 /// <summary>Owns the report lifecycle in MetaGrow. Every mutation saves its audit in the same transaction.</summary>
 public sealed partial class SoilReportService(ApplicationDbContext _database, ITgsApiService _tgs,
-    SoilReportDefinitionStore _definitions, ILogger<SoilReportService> _logger, SoilReportAiReceipts? _aiReceipts = null)
+    SoilReportDefinitionStore _definitions, ILogger<SoilReportService> _logger, SoilReportAiReceipts? _aiReceipts = null,
+    SoilReportPhotos? _photos = null)
 {
     public async Task<SoilReportSettings> Settings(int surveyId, string token = "")
     {
@@ -125,6 +126,8 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
         {
             var old = Deserialize<SoilReportDocument>(previous.DocumentJson);
             document.Actions = old.Actions; document.Options = old.Options;
+            // Recalculating chemistry does not discard the attached blend or application instructions.
+            document.Attachments = old.Attachments;
             if (old.BiologicalProducts.Any(item => item.Accepted))
                 document.Warnings.Add("Inputs changed. Review biological products again for the current blocks. Previous advice remains in revision history.");
             // Copied AI advice must be explicitly reviewed after its supporting calculation changes.
@@ -136,7 +139,7 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
         }
         var previousStatus = state.Status;
         state.Status = "Editing";
-        var revision = AddRevision(state, source, document, actor);
+        var revision = await AddRevision(state, source, document, actor);
         AddAudit(state, actor, "calculate", previous is null ? "Initial calculation on opening the report." : "Inputs or report definitions changed; calculated a new revision.", previousStatus);
         await _database.SaveChangesAsync();
         _logger.LogInformation("Soil report {SurveyId} revision {RevisionId} calculated using {Engine}; input hash {InputHash}", surveyId, revision.Id, document.EngineVersion, document.InputHash);
@@ -230,7 +233,7 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
         SoilReportSource source, SoilReportDocument document, SoilReportActor actor, string reason, string? returnReason)
     {
         var previousStatus = state.Status;
-        var revision = AddRevision(state, source, document, actor);
+        var revision = await AddRevision(state, source, document, actor);
         if (returnReason is not null)
         {
             state.Status = "Editing";
@@ -286,7 +289,7 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
                 break;
             case "return" when state.Status is "Ready for QA" or "Awaiting QA" or "Approved":
                 state.Status = "Editing";
-                current = AddRevision(state, Deserialize<SoilReportSource>(current.SourceJson), document, actor);
+                current = await AddRevision(state, Deserialize<SoilReportSource>(current.SourceJson), document, actor);
                 break;
             default: throw new ArgumentException("This workflow action is no longer available. Reload the report.");
         }
@@ -327,8 +330,10 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
     private async Task<SoilReportRevision?> Current(SoilReportState state) => state.CurrentRevisionId.HasValue
         ? await _database.SoilReportRevisions.AsNoTracking().SingleAsync(item => item.Id == state.CurrentRevisionId) : null;
 
-    private SoilReportRevision AddRevision(SoilReportState state, SoilReportSource source, SoilReportDocument document, SoilReportActor actor)
+    private async Task<SoilReportRevision> AddRevision(SoilReportState state, SoilReportSource source, SoilReportDocument document, SoilReportActor actor)
     {
+        // Capture captions only on a normal revision save. Photo changes never trigger recalculation.
+        if (_photos is not null) await _photos.PopulateAsync(document, source);
         document.Id = Guid.NewGuid(); document.Revision = ++state.RevisionNumber; document.Status = "Editing";
         var revision = new SoilReportRevision { Id = document.Id, SurveyId = state.SurveyId, Number = document.Revision,
             InputHash = document.InputHash, SourceJson = JsonSerializer.Serialize(source), DocumentJson = JsonSerializer.Serialize(document),
@@ -347,6 +352,8 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
     {
         var document = Deserialize<SoilReportDocument>(revision.DocumentJson); document.Status = state.Status;
         var source = Deserialize<SoilReportSource>(revision.SourceJson);
+        // Legacy snapshots are enriched in memory only, even after approval or delivery.
+        if (_photos is not null) await _photos.PopulateAsync(document, source);
         // Opening an approved snapshot or recording delivery does not require the live staff directory.
         var message = state.Status == "Approved" ? "This revision has already been approved." : await ApprovalMessage(source, document, actor);
         var delivery = await _database.SoilReportDeliveries.AsNoTracking().SingleOrDefaultAsync(d => d.RevisionId == revision.Id);

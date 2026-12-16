@@ -59,8 +59,15 @@
                 <DxButton Text="@(_workspace.SentToClient ? "Reopen for sending" : "Mark sent to client")"
                           Enabled="@(!_busy)" Click="SetDelivery" />
             }
-            @* Share the loaded saved revision at every workflow status, including Editing. *@
-            <ReportShareButton SurveyId="SurveyId" PropertyName="@current.PropertyName" ReportArea="soil" SoilRevisionId="current.Id" IconOnly="true" Enabled="@(!_busy && _recommendationSession is null)" />
+            @* Attachment saves create a new revision. Pending suggestions are signed for the old one. *@
+            <DxButton IconCssClass="oi oi-paperclip" aria-label="Supporting documents" title="@($"Supporting documents ({current.Attachments.Count})")"
+                      RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy && !_editing && !_generatingKeyActions && _recommendationSession is null && _rateGroupingBatch is null)"
+                      Click="@(() => _attachmentEditor!.Open(current.Attachments, current.Id, _workspace.Settings.Version))" />
+            <ReportShareButton SurveyId="SurveyId" PropertyName="@current.PropertyName" ReportArea="soil" SoilRevisionId="current.Id" Documents="@(_sections.Includes(SoilReportSection.SupportingDocuments) ? current.Attachments.Where(item => item.Share).ToList() : [])" IconOnly="true" Enabled="@(_sectionsLoaded && !_busy && _recommendationSession is null)" />
+            @if (_sectionsLoaded && _sections.Includes(SoilReportSection.Photos) && current.ReportedPhotos.Count > 0)
+            {
+                <SoilReportPhotoPrintChoice @bind-Value="_photoLayout" />
+            }
             <DxButton IconCssClass="oi oi-print" aria-label="Print / save PDF" title="Print / save PDF" Enabled="@(!_busy && _sectionsLoaded && _recommendationSession is null)" Click="Print" />
             <SoilReportSectionPicker TemplateId="_workspace.Settings.TemplateId" TemplateName="@current.TemplateName" @bind-Value="_sections" MandatorySugarInputs="SoilReportPresentation.RequiresSugarInputs(current)" Enabled="@(!_busy && _sectionsLoaded && _recommendationSession is null)" />
             </div>
@@ -87,7 +94,7 @@
         </section>
     }
     @* Forward the selected branding value rather than the name of the backing field. *@
-    @if (_sectionsLoaded && _workspace?.Document is { } document) { <SoilReportView Document="document" ShowBiologicalEvidence="true" BrandKey="@_brand" IncludePrintFooter="false" Sections="_sections" CanEditRecommendations="@(!_busy && _recommendationSession is null && (document.Status is "Editing" or "Ready for QA"))" EditRecommendations="StartRecommendations" BiologicalEditor="@(document.Options.IncludeSoil && (document.Status is "Editing" or "Ready for QA") ? BiologicalEditor : null)" RecommendationsEditor="@(_recommendationSession is null ? null : RecommendationEditor)" CanGroupRecommendations="@(!_busy && _recommendationSession is null && _rateGroupingBatch is null && document.Options.IncludeSoil && (document.Status is "Editing" or "Ready for QA"))" GroupRecommendations="GroupRecommendationRates" RateGroupingBatch="_rateGroupingBatch" RateGroupingBusy="_busy" CancelRateGrouping="GroupingCancelCallback" ApplyRateGrouping="ApplyGroupedRates" CanEditKeyActions="@(!_busy && _recommendationSession is null && SoilReportAiDraftRules.CanRequestSuggestions(document))" EditKeyActions="Edit" ChangeSavedAction="ChangeSavedAction" ChangeSavedProduct="ChangeSavedProduct" ReportVersion="_workspace.Settings.Version" KeyActionDraft="_automaticActionDraft" KeyActionDraftBusy="@(_busy || _editing || _recommendationSession is not null || _generatingKeyActions)" SaveKeyActionDraft="SaveAutomaticKeyActions" KeyActionDraftChanged="AutomaticKeyActionsChanged" /> }
+    @if (_sectionsLoaded && _workspace?.Document is { } document) { <SoilReportView Document="document" PhotoLayout="@_photoLayout" ShowBiologicalEvidence="true" BrandKey="@_brand" IncludePrintFooter="false" Sections="_sections" CanEditRecommendations="@(!_busy && _recommendationSession is null && (document.Status is "Editing" or "Ready for QA"))" EditRecommendations="StartRecommendations" BiologicalEditor="@(document.Options.IncludeSoil && (document.Status is "Editing" or "Ready for QA") ? BiologicalEditor : null)" RecommendationsEditor="@(_recommendationSession is null ? null : RecommendationEditor)" CanGroupRecommendations="@(!_busy && _recommendationSession is null && _rateGroupingBatch is null && document.Options.IncludeSoil && (document.Status is "Editing" or "Ready for QA"))" GroupRecommendations="GroupRecommendationRates" RateGroupingBatch="_rateGroupingBatch" RateGroupingBusy="_busy" CancelRateGrouping="GroupingCancelCallback" ApplyRateGrouping="ApplyGroupedRates" CanEditKeyActions="@(!_busy && _recommendationSession is null && SoilReportAiDraftRules.CanRequestSuggestions(document))" EditKeyActions="Edit" ChangeSavedAction="ChangeSavedAction" ChangeSavedProduct="ChangeSavedProduct" ReportVersion="_workspace.Settings.Version" KeyActionDraft="_automaticActionDraft" KeyActionDraftBusy="@(_busy || _editing || _recommendationSession is not null || _generatingKeyActions)" SaveKeyActionDraft="SaveAutomaticKeyActions" KeyActionDraftChanged="AutomaticKeyActionsChanged" /> }
     @* Keep setup reachable after closing the popup, including a missing tissue choice on an existing soil report. *@
     else if (!_busy && (_workspace?.Settings.TemplateId == 0 || _workspace?.TemplateSelectionRequired == true)) { <DxButton Text="Select report templates" Click="@(() => _choosingTemplate = true)" /> }
     </div>
@@ -237,7 +244,27 @@
 
 <ConfirmDialog @ref="_confirmActionDeletion" />
 
+<ReportAttachmentEditor @ref="_attachmentEditor" SaveAsync="SaveDocuments" ToastProvider="SoilReportMessages" PendingActions="@(_automaticActionDraft is not null)"
+                        RequiresReview="@(_workspace?.Document?.Status is "Approved" or "Awaiting QA")" />
+
 @code {
+    private ReportAttachmentEditor? _attachmentEditor;
+
+    private async Task SaveDocuments(MultipartFormDataContent body)
+    {
+        // Use the saved snapshot returned by the API, without reopening the report or requesting new advice.
+        _busy = true;
+        try
+        {
+            _workspace = await _api.SaveAttachments(SurveyId, body);
+            _previewConfirmed = false;
+            _groupingUndo = null;
+            _automaticActionDraft = null;
+            Success("Supporting documents saved");
+        }
+        finally { _busy = false; }
+    }
+
     private ConfirmDialog? _confirmActionDeletion;
 
     private async Task RemoveDraftAction(SoilReportAction action)
@@ -252,6 +279,7 @@
     [Parameter] public int SurveyId { get; set; }
     private SoilReportWorkspace? _workspace;
     private SoilReportSectionPreference _sections = new();
+    private string _photoLayout = ReportPhotoPrinting._none;
     private bool _sectionsLoaded;
     private SoilReportEdit? _draft;
     private SoilReportAiActions? _aiActions;

@@ -8,6 +8,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
 {
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<ReportShare> ReportShares => Set<ReportShare>();
+    // File bytes are loaded only on download, never with a report or a list of revisions.
+    public DbSet<ReportAttachmentFile> ReportAttachmentFiles => Set<ReportAttachmentFile>();
     public DbSet<SoilReportState> SoilReportStates => Set<SoilReportState>();
     public DbSet<SoilReportRevision> SoilReportRevisions => Set<SoilReportRevision>();
     public DbSet<SoilReportAudit> SoilReportAudits => Set<SoilReportAudit>();

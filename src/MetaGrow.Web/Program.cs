@@ -146,6 +146,7 @@ app.MapGet("/downloads/surveys/multicrop/{surveyId:int}/pbd", async (int surveyI
 app.MapMultiCropPhotoEndpoints();
 app.MapBananaPhotoEndpoints();
 app.MapProductGuideDownloads();
+app.MapReportAttachmentDownloads();
 app.MapStaticAssets();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode().AllowAnonymous();
 app.MapAccountEndpoints();

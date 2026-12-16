@@ -33,6 +33,16 @@ public sealed class SoilReportDocument
     public List<string> Warnings { get; set; } = [];
     public List<SoilReportOmittedSample> NotSampled { get; set; } = [];
     public List<SoilReportSampleMatch> SampleMatches { get; set; } = [];
+    // Null identifies a legacy revision or an unavailable lookup. An empty snapshot stays empty.
+    public List<SoilReportPhoto>? Photos { get; set; }
+    // Pre-attachment reports deserialize with an empty list and keep their original calculation.
+    public List<ReportAttachment> Attachments { get; set; } = [];
+
+    // Apply the final block selection at display time, including later exclusions and tissue-only views.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public List<SoilReportPhoto> ReportedPhotos => Photos is { Count: > 0 }
+        ? ReportedBlocks.Join(Photos, block => block.LabSoilId, photo => photo.LabSoilId, (_, photo) => photo).ToList()
+        : [];
     public SoilReportOptions Options { get; set; } = new();
     // Empty on historical soil-only revisions; tissue values and targets are frozen with the same QA revision.
     public TissueReportDocument Tissue { get; set; } = new();
@@ -296,6 +306,8 @@ public sealed class SoilReportNotSampled
 }
 
 public sealed record SoilReportOmittedSample(int SurveyItemId, string BlockName, long Barcode, string Reason);
+// Only the caption and image reference are needed by the grower-facing report.
+public sealed record SoilReportPhoto(int LabSoilId, string BlockName, string Url, string? Comments);
 public sealed record SoilReportSampleChoice(int SurveyItemId, string BlockName, long Barcode, bool HasLabResult);
 
 public sealed class SoilReportPreparation

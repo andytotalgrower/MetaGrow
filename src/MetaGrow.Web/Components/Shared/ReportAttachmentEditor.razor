@@ -1,0 +1,164 @@
+@using System.Text.Json
+@using MetaGrow.Shared.Models
+@using MetaGrow.Web.Models
+@inject IToastNotificationService _toasts
+
+@* A report host owns revision and QA rules. This dialog handles only files and their order. *@
+<DxPopup Visible="_visible" VisibleChanged="VisibilityChanged" HeaderText="Supporting documents" Width="780px"
+         ShowFooter="true" MaxWidth="96vw" MaxHeight="90vh" Scrollable="true" CloseOnOutsideClick="false"
+         ShowCloseButton="@(!_busy)" CloseOnEscape="@(!_busy)">
+    <BodyContentTemplate>
+        <div class="attachment-editor">
+            <p>Choose PDF, Word (.docx) or Excel (.xlsx) files. Up to 20 MB each, 25 MB per save and 100 MB across 20 documents.</p>
+            <p>Only files marked <strong>Share with growers</strong> appear in new shared links and the printable index. Previous links keep their original documents.</p>
+            @if (RequiresReview) { <p class="alert alert-warning">Saving creates a new revision that must be submitted for peer QA again.</p> }
+            @if (PendingActions) { <p class="alert alert-warning">Saving clears unsaved action suggestions. Cancel and review them first if you want to keep them.</p> }
+            @if (_replacement is not null)
+            {
+                <div class="editor-actions">
+                    <strong>Choose a replacement for @_replacement.Name</strong>
+                    <DxButton Text="Cancel replacement" Enabled="@(!_busy)" Click="@(() => _replacement = null)" RenderStyle="ButtonRenderStyle.Secondary" />
+                </div>
+            }
+            <DxFileInput @key="_replacement" @ref="_input" MaxFileSize="@ReportAttachment._maxFileBytes"
+                         SelectButtonText="@(_replacement is null ? "Add documents" : "Select replacement")" UploadMode="UploadMode.Instant"
+                         MaxFileCount="@(_replacement is null ? ReportAttachment._maxFiles : 1)" AcceptedFileTypes="@_extensions"
+                         AllowMultiFileUpload="@(_replacement is null)" FilesUploading="Upload" />
+            @foreach (var row in _rows)
+            {
+                <div class="editor-row" @key="row">
+                    <strong>@row.Name · @Math.Max(1, (row.Size + 1023) / 1024) KB</strong>
+                    <label>Display name<DxTextBox @bind-Text="row.Edit.Title" MaxLength="120" Enabled="@(!_busy)" /></label>
+                    <label>Description<DxMemo @bind-Text="row.Edit.Description" Rows="2" MaxLength="1000" Enabled="@(!_busy)" /></label>
+                    <div class="editor-actions">
+                        <DxCheckBox @bind-Checked="row.Edit.Share" CheckType="CheckType.Switch" Enabled="@(!_busy)">Share with growers</DxCheckBox>
+                        <DxButton IconCssClass="oi oi-arrow-top" aria-label="Move up" Enabled="@(!_busy && row != _rows.First())" Click="@(() => Move(row, -1))" />
+                        <DxButton IconCssClass="oi oi-arrow-bottom" aria-label="Move down" Enabled="@(!_busy && row != _rows.Last())" Click="@(() => Move(row, 1))" />
+                        <DxButton Text="Replace" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _replacement = row)" />
+                        <DxButton Text="Remove" RenderStyle="ButtonRenderStyle.Danger" Enabled="@(!_busy)" Click="@(() => Remove(row))" />
+                    </div>
+                </div>
+            }
+            @if (_busy) { <AppLoadingPanel Text="Processing documents…" /> }
+        </div>
+    </BodyContentTemplate>
+    <FooterContentTemplate>
+        <div class="editor-actions">
+            <DxButton Text="Cancel" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => VisibilityChanged(false))" />
+            <DxButton Text="Save documents" Enabled="@(!_busy && _replacement is null)" Click="Save" />
+        </div>
+    </FooterContentTemplate>
+</DxPopup>
+
+@code {
+    [Parameter, EditorRequired] public Func<MultipartFormDataContent, Task> SaveAsync { get; set; } = default!;
+    [Parameter] public bool RequiresReview { get; set; }
+    [Parameter] public bool PendingActions { get; set; }
+    [Parameter] public string ToastProvider { get; set; } = "";
+    private static readonly List<string> _extensions = [.. ReportAttachment._extensions];
+    private readonly List<ReportAttachmentDraft> _rows = [];
+    private ReportAttachmentDraft? _replacement;
+    private DxFileInput? _input;
+    private Guid _revision;
+    private long _version;
+    private bool _busy, _visible;
+
+    public void Open(IEnumerable<ReportAttachment> files, Guid revision, long version)
+    {
+        // Keep changes local until the complete revision is saved successfully.
+        _revision = revision;
+        _version = version;
+        _rows.Clear();
+        _rows.AddRange(files.Select(file => new ReportAttachmentDraft { Name = file.FileName, Size = file.Size,
+            Edit = new() { ExistingId = file.Id, Title = file.Title, Description = file.Description, Share = file.Share } }));
+        _replacement = null;
+        _visible = true;
+        StateHasChanged();
+    }
+
+    private void VisibilityChanged(bool visible)
+    {
+        if (_busy) return;
+        _visible = visible;
+        if (!visible) { _rows.Clear(); _replacement = null; }
+    }
+
+    private void Move(ReportAttachmentDraft row, int delta)
+    {
+        var index = _rows.IndexOf(row);
+        var target = index + delta;
+        if (target >= 0 && target < _rows.Count) (_rows[index], _rows[target]) = (_rows[target], _rows[index]);
+    }
+
+    private void Remove(ReportAttachmentDraft row)
+    {
+        if (_replacement == row) _replacement = null;
+        _rows.Remove(row);
+    }
+
+    private async Task Upload(FilesUploadingEventArgs args)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var retained = _rows.Where(row => row != _replacement).ToList();
+            if (retained.Count + args.Files.Count > ReportAttachment._maxFiles) throw new InvalidOperationException("Up to 20 documents are allowed.");
+            var batch = retained.Sum(row => row.Bytes?.LongLength ?? 0);
+            var incoming = new List<ReportAttachmentDraft>();
+            foreach (var file in args.Files)
+            {
+                if (!_extensions.Contains(Path.GetExtension(file.Name), StringComparer.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Choose a PDF, DOCX or XLSX file.");
+                await using var stream = file.OpenReadStream(ReportAttachment._maxFileBytes, file.CancellationTokenSource.Token);
+                using var buffer = new MemoryStream();
+                await stream.CopyToAsync(buffer, file.CancellationTokenSource.Token);
+                batch += buffer.Length;
+                if (batch > ReportAttachment._maxBatchBytes) throw new InvalidOperationException("Choose up to 25 MB of new documents per save.");
+                // New files start private so a selection error cannot disclose an internal workbook.
+                var title = Path.GetFileNameWithoutExtension(file.Name);
+                incoming.Add(new() { Name = file.Name, Size = buffer.Length, Bytes = buffer.ToArray(),
+                    Edit = new() { Title = title[..Math.Min(120, title.Length)] } });
+            }
+            if (_replacement is null) _rows.AddRange(incoming);
+            else if (incoming.Count == 1)
+            {
+                var next = incoming[0];
+                next.Edit.Title = _replacement.Edit.Title;
+                next.Edit.Description = _replacement.Edit.Description;
+                next.Edit.Share = _replacement.Edit.Share;
+                _rows[_rows.IndexOf(_replacement)] = next;
+                _replacement = null;
+            }
+        }
+        catch (Exception error) { Notify(error); }
+        finally { _input?.RemoveAllFiles(); _busy = false; }
+    }
+
+    private async Task Save()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            using var body = new MultipartFormDataContent();
+            var index = 0;
+            foreach (var row in _rows.Where(row => row.Bytes is not null))
+            {
+                row.Edit.UploadIndex = index++;
+                body.Add(new ByteArrayContent(row.Bytes!), "files", row.Name);
+            }
+            var change = new ReportAttachmentChange(_revision, _version, _rows.Select(row => row.Edit).ToList());
+            body.Add(new StringContent(JsonSerializer.Serialize(change)), "manifest");
+            await SaveAsync(body);
+            _rows.Clear();
+            _visible = false;
+        }
+        catch (Exception error) { Notify(error); }
+        finally { _busy = false; }
+    }
+
+    private void Notify(Exception error) => _toasts.ShowToast(new ToastOptions { ProviderName = ToastProvider,
+        Title = "Supporting documents", RenderStyle = ToastRenderStyle.Danger,
+        Text = error is InvalidOperationException ? error.Message : "The documents could not be processed. Check the files and try again." });
+}

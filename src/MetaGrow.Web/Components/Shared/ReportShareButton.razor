@@ -21,7 +21,16 @@ else
         <div class="share-dialog">
             <div class="alert alert-warning" role="note">
                 @* Soil links work before and after QA; the report itself displays the revision's current QA status. *@
-                @if (ReportArea == MetaGrowReportAreas.Soil) { <span>Anyone with a link can view this saved report revision without signing in. Later edits do not change its readings or advice. Sections follow the link creator's current report section settings.</span> }
+                @if (ReportArea == MetaGrowReportAreas.Soil)
+                {
+                    <span>Anyone with a link can view this saved report revision without signing in. Later edits do not change its readings, advice or supporting documents. Other sections follow your current report section settings.</span>
+                    @if (Documents.Count > 0)
+                    {
+                        <p>Documents included in a new link</p>
+                        <ul>@foreach (var file in Documents) { <li>@file.Title (@file.FileName)</li> }</ul>
+                    }
+                    else { <p>No supporting documents will be shared.</p> }
+                }
                 else { <span>Anyone with a link can view the complete report and full-size photos without signing in.</span> }
                 Links are permanent until a MetaGrow user revokes them.
             </div>
@@ -119,6 +128,8 @@ else
 @code {
     [Parameter] public int SurveyId { get; set; }
     [Parameter] public Guid? SoilRevisionId { get; set; }
+    // Show the exact grower-facing selection before issuing a permanent link.
+    [Parameter] public IReadOnlyList<MetaGrow.Shared.Models.ReportAttachment> Documents { get; set; } = [];
     [Parameter] public string? PropertyName { get; set; }
     [Parameter] public string ReportArea { get; set; } = MetaGrowReportAreas.MultiCrop;
     [Parameter] public bool IconOnly { get; set; }
@@ -167,7 +178,7 @@ else
         _working = true;
         try
         {
-            var (share, error) = await Shares.CreateAsync(SurveyId, ReportArea, _newName, SoilRevisionId);
+            var (share, error) = await Shares.CreateAsync(SurveyId, ReportArea, _newName, SoilRevisionId, Documents.Count > 0);
             if (share is null)
             {
                 SetMessage(error ?? "The shared link could not be created.", true);

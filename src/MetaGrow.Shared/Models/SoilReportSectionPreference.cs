@@ -5,7 +5,7 @@ public enum SoilReportSection
 {
     Cover = 0, Summary = 1, StatusOverview = 2, BlockResults = 3, RequiredAmounts = 4,
     BalanceRecommendations = 5, History = 6, SugarInputs = 7, IndividualBlockDetails = 8, Notes = 9,
-    BiologicalProducts = 10
+    BiologicalProducts = 10, Photos = 11, SupportingDocuments = 12
 }
 
 /// <summary>Presentation choices only; source values, material selection and approved revisions are never edited.</summary>
@@ -18,7 +18,9 @@ public sealed class SoilReportSectionPreference : System.Text.Json.Serialization
         (SoilReportSection.StatusOverview, "Status overview"), (SoilReportSection.BlockResults, "Block results"),
         (SoilReportSection.RequiredAmounts, "Theoretical elemental requirements"),
         (SoilReportSection.History, "Historical farm averages"), (SoilReportSection.SugarInputs, "Sugarcane allowable inputs"),
-        (SoilReportSection.IndividualBlockDetails, "Individual block details"), (SoilReportSection.Notes, "Notes and application guidance")];
+        (SoilReportSection.IndividualBlockDetails, "Individual block details"), (SoilReportSection.Notes, "Notes and application guidance"),
+        (SoilReportSection.Photos, "Survey photos"),
+        (SoilReportSection.SupportingDocuments, "Supporting documents")];
     // The manager page and personal selector share the same ordered section catalogue.
     public static IReadOnlyList<(SoilReportSection Key, string Label)> Sections => _sections;
     // The standard report includes every main section; individual detail pages are optional.
@@ -37,7 +39,8 @@ public sealed class SoilReportSectionPreference : System.Text.Json.Serialization
         if (OrderVersion >= 2) return;
         var biological = SoilReportSection.BiologicalProducts;
         var balancing = SoilReportSection.BalanceRecommendations;
-        if (OrderVersion == 0 && SectionOrder?.SequenceEqual(Enum.GetValues<SoilReportSection>().Where(section => section != biological)) == true)
+        // Version zero ended at Notes. Future section additions must not change that comparison.
+        if (OrderVersion == 0 && SectionOrder?.SequenceEqual(Enum.GetValues<SoilReportSection>().Where(section => section <= SoilReportSection.Notes)) == true)
             SectionOrder = _sections.Select(section => section.Key).ToList();
         // Biological products previously followed balancing wherever it moved and inherited its visibility.
         var index = SectionOrder?.IndexOf(balancing) ?? -1;

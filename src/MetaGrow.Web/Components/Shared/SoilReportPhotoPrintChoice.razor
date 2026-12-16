@@ -1,0 +1,31 @@
+@using MetaGrow.Web.Services
+@inject IJSRuntime _javascript
+
+@* Staff and grower views share the browser's banana and multi-crop print preference. *@
+<DxComboBox CssClass="report-photo-print-layout" aria-label="Photos in printed report"
+            Data="@ReportPhotoPrinting.Options" TextFieldName="Value" ValueFieldName="Key"
+            Value="@Value" ValueChanged="@((string layout) => ChangeAsync(layout))"
+            SizeMode="SizeMode.Small" AllowUserInput="false" Enabled="_ready" />
+
+@code {
+    [Parameter] public string Value { get; set; } = ReportPhotoPrinting._none;
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    private bool _ready;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        var layout = ReportPhotoPrinting._none;
+        try { layout = ReportPhotoPrinting.Normalize(await _javascript.InvokeAsync<string>("metaGrowReportPrinting.getPhotoLayout")); }
+        catch (JSException) { /* Browser storage is optional. */ }
+        _ready = true;
+        await ValueChanged.InvokeAsync(layout);
+    }
+
+    private async Task ChangeAsync(string layout)
+    {
+        await ValueChanged.InvokeAsync(layout);
+        try { await _javascript.InvokeVoidAsync("metaGrowReportPrinting.setPhotoLayout", layout); }
+        catch (JSException) { /* Retain the selection for this report even without storage. */ }
+    }
+}

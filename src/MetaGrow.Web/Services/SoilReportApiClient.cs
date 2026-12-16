@@ -67,13 +67,17 @@ public sealed class SoilReportApiClient(IHttpClientFactory _clients, Authenticat
     public Task<List<SoilReportRevisionSummary>> Revisions(int surveyId) => Send<List<SoilReportRevisionSummary>>(HttpMethod.Get, $"{surveyId}/revisions");
     public Task<SoilReportDocument> Revision(int surveyId, Guid id) => Send<SoilReportDocument>(HttpMethod.Get, $"{surveyId}/revisions/{id}");
 
+    // Send bytes outside JSON so attachments never inflate a report workspace or its revision history.
+    public Task<SoilReportWorkspace> SaveAttachments(int surveyId, MultipartFormDataContent body) =>
+        Send<SoilReportWorkspace>(HttpMethod.Post, $"{surveyId}/attachments", body);
+
     private async Task<T> Send<T>(HttpMethod method, string path, object? body = null, CancellationToken cancellationToken = default)
     {
         var token = await _tokens.GetAccessTokenAsync((await _authentication.GetAuthenticationStateAsync()).User)
             ?? throw new InvalidOperationException("Your session has expired. Please sign in again.");
         using var request = new HttpRequestMessage(method, "soil-reports/" + path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        if (body is not null) request.Content = JsonContent.Create(body);
+        if (body is not null) request.Content = body as HttpContent ?? JsonContent.Create(body);
         using var client = _clients.CreateClient(AuthApiClient.HttpClientName);
         using var response = await client.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)

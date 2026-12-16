@@ -17,6 +17,51 @@ namespace MetaGrow.Web.Tests;
 
 public sealed class SoilReportRenderingTests
 {
+    [Fact]
+    public async Task Supporting_documents_offer_downloads_and_print_only_the_grower_index()
+    {
+        var report = Example();
+        // Staff can access private files. A printout is always intended for growers.
+        report.Attachments = [new(Guid.NewGuid(), "blend.pdf", 300, "Custom blend", "Apply in spring", true),
+            new(Guid.NewGuid(), "cost.xlsx", 600, "Internal costs", "", false)];
+        var screen = await Render(report);
+        Assert.Contains("Download all", screen);
+        Assert.Contains("View PDF", screen);
+        Assert.Contains("Internal costs", screen);
+        var print = await Render(report, true);
+        Assert.Contains("Custom blend", print);
+        Assert.DoesNotContain("Internal costs", print);
+        Assert.DoesNotContain("Download all", print);
+        var sections = new SoilReportSectionPreference();
+        sections.SetIncluded(SoilReportSection.SupportingDocuments, false);
+        Assert.DoesNotContain("blend.pdf", await Render(report, sections: sections));
+        report.Attachments.RemoveAt(0);
+        Assert.DoesNotContain("Supporting Documents", await Render(report, true));
+    }
+
+    [Fact]
+    public async Task Photos_follow_block_visibility_and_require_a_print_choice()
+    {
+        var report = Example();
+        var block = report.ReportedBlocks.First();
+        report.Photos = [new(block.LabSoilId, block.Name, "https://example.test/1.jpg", "Roots & leaves")];
+        var screen = await Render(report);
+        Assert.Contains("Roots &amp; leaves", screen);
+        Assert.Contains("target=\"_blank\"", screen);
+        Assert.True(screen.IndexOf("Survey Photos", StringComparison.Ordinal) > screen.IndexOf("Notes And Application Guidance", StringComparison.Ordinal));
+        Assert.DoesNotContain("Survey Photos", await Render(report, print: true));
+        var printed = await Render(report, print: true, photoLayout: "2");
+        Assert.Contains("--print-photo-columns:2", printed);
+        Assert.Contains("include-print-photos", printed);
+        var sections = new SoilReportSectionPreference();
+        sections.SetIncluded(SoilReportSection.Photos, false);
+        Assert.DoesNotContain("1.jpg", await Render(report, sections: sections));
+        Assert.DoesNotContain("1.jpg", await Render(report, true, sections, photoLayout: "best-fit"));
+        // Hidden blocks must also suppress an otherwise empty gallery heading.
+        block.Excluded = true;
+        Assert.DoesNotContain("Survey Photos", await Render(report));
+    }
+
     [Theory]
     [InlineData(MetaGrowRoles.Admin, true)]
     [InlineData(MetaGrowRoles.AgricultureManager, true)]
@@ -943,7 +988,7 @@ public sealed class SoilReportRenderingTests
             new ClaimsPrincipal(_role is null ? new ClaimsIdentity() : new ClaimsIdentity([new Claim(ClaimTypes.Role, _role)], "Test"))));
     }
 
-    private static async Task<string> Render(SoilReportDocument document, bool print = false, SoilReportSectionPreference? sections = null, bool staffEvidence = false, string? role = null, RenderFragment? biologicalEditor = null)
+    private static async Task<string> Render(SoilReportDocument document, bool print = false, SoilReportSectionPreference? sections = null, bool staffEvidence = false, string? role = null, RenderFragment? biologicalEditor = null, string photoLayout = "none")
     {
         var collection = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime, NoJavaScript>();
         // Historical rows now use the same DevExpress services as the interactive/shared report host.
@@ -956,7 +1001,7 @@ public sealed class SoilReportRenderingTests
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
         return await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<SoilReportContent>(ParameterView.FromDictionary(
             new Dictionary<string, object?> { ["Document"] = document, ["BrandKey"] = ReportBranding.TotalGrowerServicesKey, ["PrintLayout"] = print, ["Sections"] = sections, ["ShowBiologicalEvidence"] = staffEvidence, ["BiologicalEditor"] = biologicalEditor,
-                ["ChangeSavedProduct"] = EventCallback.Factory.Create<SavedBiologicalChange>(new object(), _ => { }) }))).ToHtmlString());
+                ["PhotoLayout"] = photoLayout, ["ChangeSavedProduct"] = EventCallback.Factory.Create<SavedBiologicalChange>(new object(), _ => { }) }))).ToHtmlString());
     }
 
     [Fact]

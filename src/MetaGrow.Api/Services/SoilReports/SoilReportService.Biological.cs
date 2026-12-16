@@ -106,7 +106,7 @@ public sealed partial class SoilReportService
         // A biological review does not sign off the balancing recommendations. Preserve the existing workflow
         // and retain the authorship of preceding work for the normal independent peer-QA check.
         var source = Deserialize<SoilReportSource>(current.SourceJson);
-        var revision = AddRevision(state, source, document, actor);
+        var revision = await AddRevision(state, source, document, actor);
         if (state.Status == "Awaiting QA")
         {
             // A changed revision needs a fresh preview and submission before a peer can approve it.

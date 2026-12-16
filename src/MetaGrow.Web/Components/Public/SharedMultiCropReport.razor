@@ -20,10 +20,18 @@
 }
 else if (_soilReport is not null)
 {
-    <div class="soil-share-toolbar"><DxButton Text="Print / save PDF" Click="PrintSoil" /></div>
+    <div class="soil-share-toolbar">
+        @if (_soilReport.ReportedPhotos.Count > 0 && _soilSections?.Includes(SoilReportSection.Photos) != false)
+        {
+            <SoilReportPhotoPrintChoice @bind-Value="_photoLayout" />
+        }
+        <DxButton Text="Print / save PDF" Click="PrintSoil" />
+    </div>
     @* Public soil output uses the same resolved brand as the other shared report types. *@
-    <SoilReportView Document="_soilReport" BrandKey="@_brandKey" Sections="_soilSections" />
-    <style>@@media print { .soil-share-toolbar { display:none; } }</style>
+    @* Pass the link identity only. Its secret stays in the browser fragment until each download. *@
+    <CascadingValue Name="ReportShareId" Value="@((Guid?)ShareId)">
+        <SoilReportView Document="_soilReport" BrandKey="@_brandKey" Sections="_soilSections" PhotoLayout="@_photoLayout" />
+    </CascadingValue>
 }
 else if (_multiCropReport is not null)
 {
@@ -47,6 +55,7 @@ else
     private MultiCropOnlineReportDto? _multiCropReport;
     private SoilReportDocument? _soilReport;
     private SoilReportSectionPreference? _soilSections;
+    private string _photoLayout = ReportPhotoPrinting._none;
     private async Task PrintSoil() => await JavaScript.InvokeVoidAsync("metaGrowReportPrinting.print", $"{_soilReport!.SurveyDate:yyyyMMdd}_{_soilReport.PropertyName}_{_soilReport.FileMaterialLabel}_Rev{_soilReport.Revision}.pdf", 100);
     private BananaOnlineReportDto? _bananaReport;
     private string _errorMessage = "This report link is invalid or has been revoked.";

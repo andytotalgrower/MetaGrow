@@ -185,6 +185,14 @@ builder.Services.AddHttpClient<ITgsApiService, TgsApiService>(client =>
         client.BaseAddress = new Uri(developmentBaseUrl);
 });
 builder.Services.AddHttpContextAccessor();
+// A missing image service must not hold up the main report calculation.
+builder.Services.AddHttpClient<MetaGrow.Api.Services.SoilReports.SoilReportPhotos>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(8);
+    var developmentBaseUrl = builder.Configuration["TgsApi:DevelopmentBaseUrl"];
+    if (builder.Environment.IsDevelopment() && !string.IsNullOrWhiteSpace(developmentBaseUrl))
+        client.BaseAddress = new Uri(developmentBaseUrl);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddHttpClient<MetaGrow.Api.Services.SoilReports.ISoilReportHistoricalChemistrySource,
     MetaGrow.Api.Services.SoilReports.TgsSoilReportHistoricalChemistrySource>(client =>
 {

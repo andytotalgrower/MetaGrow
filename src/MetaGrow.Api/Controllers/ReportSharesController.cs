@@ -4,6 +4,7 @@ using System.Security.Claims;
 using ApiModels.MetaGrow;
 using MetaGrow.Api.Data;
 using MetaGrow.Api.Services;
+using MetaGrow.Api.Services.SoilReports;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -15,8 +16,13 @@ namespace MetaGrow.Api.Controllers;
 [Route("report-shares")]
 public sealed class ReportSharesController(
     ApplicationDbContext _database,
-    IReportShareTokenService _tokens) : ControllerBase
+    IReportShareTokenService _tokens, SoilReportPhotos? _photos = null) : ControllerBase
 {
+    // Existing base64url tokens cannot contain a dot. Bind the new sharing scope to the hashed
+    // token itself so old recipients cannot opt into previously unpublished photos or comments.
+    private const string _soilPhotoScope = "soil2.";
+    // Freeze the creator's document inclusion choice in the hashed token, independent of later preferences.
+    private const string _soilDocumentScope = "soil2.docs.";
     private const string _staffRoles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist;
 
     [Authorize(Roles = _staffRoles)]
@@ -37,7 +43,8 @@ public sealed class ReportSharesController(
 
     [Authorize(Roles = _staffRoles)]
     [HttpPost]
-    public async Task<ActionResult<MetaGrowReportShareDto>> Create(MetaGrowReportShareCreateRequest request)
+    public async Task<ActionResult<MetaGrowReportShareDto>> Create(MetaGrowReportShareCreateRequest request,
+        [FromQuery] bool? includeDocuments = null)
     {
         if (!MetaGrowReportAreas.IsSupported(request.ReportArea)) return BadRequest("Unsupported report area.");
 
@@ -45,6 +52,7 @@ public sealed class ReportSharesController(
         var email = User.FindFirstValue(ClaimTypes.Email) ?? User.Identity?.Name;
         if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(email)) return Forbid();
 
+        var scope = "";
         if (request.ReportArea.Equals(MetaGrowReportAreas.Soil, StringComparison.OrdinalIgnoreCase))
         {
             var soil = await _database.SoilReportStates.AsNoTracking().SingleOrDefaultAsync(item => item.SurveyId == request.SurveyId);
@@ -56,9 +64,15 @@ public sealed class ReportSharesController(
                 return BadRequest("Only the current saved soil report revision can be shared. Refresh the report first.");
             // The saved revision remains immutable even if another user starts a later edit while this link is created.
             // Sharing therefore does not invalidate the report editor's optimistic-concurrency version.
+            var sections = soil.TemplateId > 0 ? await new SoilReportSectionPreferenceStore(_database).GetAsync(userId, soil.TemplateId)
+                : new SoilReportSectionPreference();
+            // A concurrent preference change must never publish files missing from the creator's preview.
+            var visible = sections.Includes(SoilReportSection.SupportingDocuments);
+            if (includeDocuments == true && !visible)
+                return Conflict("Your document settings changed. Refresh the report and check the documents before sharing.");
+            scope = visible && includeDocuments != false ? _soilDocumentScope : _soilPhotoScope;
         }
-
-        var token = _tokens.CreateToken();
+        var token = scope + _tokens.CreateToken();
         var share = new ReportShare
         {
             Id = Guid.NewGuid(),
@@ -113,8 +127,9 @@ public sealed class ReportSharesController(
             if (revision is null) return NotFound();
             soilDocument = System.Text.Json.JsonSerializer.Deserialize<SoilReportDocument>(revision.DocumentJson)!;
             // Match the creator's current visibility/order, using the linked revision's original template rather than a later edit's template.
-            var templateId = string.IsNullOrWhiteSpace(revision.SourceJson) ? 0
-                : System.Text.Json.JsonSerializer.Deserialize<SoilReportSource>(revision.SourceJson)?.Template.Settings.TemplateId ?? 0;
+            var source = string.IsNullOrWhiteSpace(revision.SourceJson) ? null
+                : System.Text.Json.JsonSerializer.Deserialize<SoilReportSource>(revision.SourceJson);
+            var templateId = source?.Template.Settings.TemplateId ?? 0;
             soilSections = templateId > 0
                 ? await new SoilReportSectionPreferenceStore(_database).GetAsync(share.CreatedByUserId, templateId)
                 : new SoilReportSectionPreference();
@@ -124,6 +139,16 @@ public sealed class ReportSharesController(
                 .OrderByDescending(item => item.Id).Select(item => item.Status).FirstOrDefaultAsync() ?? soilDocument.Status;
             // Public reports contain the result and application notes; internal calculation operands remain staff-only.
             soilDocument.Trace = []; soilDocument.DefinitionSnapshot = [];
+            // Resolve photos before removing the staff-only sample matches. Never send hidden or excluded photos.
+            if (request.Token.StartsWith(_soilPhotoScope, StringComparison.Ordinal) && soilSections.Includes(SoilReportSection.Photos))
+            {
+                if (_photos is not null && source is not null) await _photos.PopulateAsync(soilDocument, source);
+                soilDocument.Photos = soilDocument.ReportedPhotos;
+            }
+            else soilDocument.Photos = [];
+            // Remove internal metadata before serialising the public response, including filenames.
+            soilDocument.Attachments = SharedAttachments(soilDocument, request.Token);
+            if (soilDocument.Attachments.Count > 0) soilSections.SetIncluded(SoilReportSection.SupportingDocuments, true);
             // Matching evidence and staff attribution are internal QA/audit information.
             soilDocument.SampleMatches = [];
             // Tissue matching reasons and confirmer identities are internal audit evidence too.
@@ -158,6 +183,27 @@ public sealed class ReportSharesController(
             // Shared links inherit branding only. Preview features are private to the signed-in app.
             BrandKey = await new UserPreferenceStore(_database).GetReportBrandAsync(share.CreatedByUserId)
         });
+    }
+
+    private static List<ReportAttachment> SharedAttachments(SoilReportDocument document, string token) =>
+        token.StartsWith(_soilDocumentScope, StringComparison.Ordinal)
+            ? document.Attachments.Where(item => item.Share).ToList() : [];
+
+    // Revalidate every download, even if a grower left the report open before revocation.
+    [AllowAnonymous, EnableRateLimiting("report-share")]
+    [HttpPost("{id:guid}/attachments/{fileId:guid?}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> DownloadAttachments(Guid id, MetaGrowReportShareResolveRequest request, Guid? fileId)
+    {
+        var share = await _database.ReportShares.AsNoTracking().SingleOrDefaultAsync(row =>
+            row.Id == id && row.RevokedUtc == null && row.ReportArea == MetaGrowReportAreas.Soil);
+        if (share is null || !_tokens.TokenMatches(request.Token, share.TokenHash)) return NotFound();
+        var revision = await _database.SoilReportRevisions.AsNoTracking().SingleOrDefaultAsync(row =>
+            row.Id == share.SoilRevisionId && row.SurveyId == share.SurveyId);
+        if (revision is null) return NotFound();
+        var document = System.Text.Json.JsonSerializer.Deserialize<SoilReportDocument>(revision.DocumentJson)!;
+        return await new ReportAttachmentStore(_database).DownloadAsync(SharedAttachments(document, request.Token), fileId,
+            $"Soil-{share.SurveyId}-Rev{revision.Number}.zip");
     }
 
     private MetaGrowReportShareDto ToDto(ReportShare share, string? token = null) => new()

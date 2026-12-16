@@ -24,6 +24,8 @@ public sealed class ReportSharesControllerTests
         database.Users.AddRange(new ApplicationUser { Id = "reviewer" }, new ApplicationUser { Id = "viewer" });
         var revisionId = Guid.NewGuid();
         var documentJson = System.Text.Json.JsonSerializer.Serialize(new SoilReportDocument { Id = revisionId, SurveyId = 44,
+            Blocks = [new() { LabSoilId = 1 }, new() { LabSoilId = 2, Excluded = true }],
+            Photos = [new(1, "North", "1.jpg", "Visible"), new(2, "South", "2.jpg", "Excluded")],
             BiologicalProducts = [new(Guid.NewGuid(), "Setbest", "Apple", "Flowering", [1], "Reviewed advice", null, true)] });
         database.SoilReportStates.Add(new() { SurveyId = 44, TemplateId = 20, CurrentRevisionId = revisionId });
         database.SoilReportRevisions.Add(new() { Id = revisionId, SurveyId = 44, Number = 1, DocumentJson = documentJson,
@@ -44,12 +46,23 @@ public sealed class ReportSharesControllerTests
         Assert.Equal(creator.HiddenSections, access.SoilSections!.HiddenSections);
         Assert.Equal(creator.OrderedSections, access.SoilSections.OrderedSections);
         Assert.Single(access.SoilReport!.BiologicalProducts);
+        Assert.Equal("Visible", Assert.Single(access.SoilReport.Photos!).Comments);
+        creator.SetIncluded(SoilReportSection.Photos, false);
         creator.SetIncluded(SoilReportSection.BiologicalProducts, false);
         creator.SetIncluded(SoilReportSection.BalanceRecommendations, true);
         creator.SetIncluded(SoilReportSection.StatusOverview, false); await store.SaveAsync("reviewer", 20, creator);
         access = Assert.IsType<SharedReportAccess>(Assert.IsType<OkObjectResult>((await controller.Resolve(share.Id, new() { Token = share.Token! })).Result).Value);
         Assert.False(access.SoilSections!.Includes(SoilReportSection.StatusOverview));
         Assert.Empty(access.SoilReport!.BiologicalProducts);
+        Assert.Empty(access.SoilReport.Photos!);
+        // A previously issued unversioned link remains photo-free even if the creator enables photos.
+        creator.SetIncluded(SoilReportSection.Photos, true);
+        await store.SaveAsync("reviewer", 20, creator);
+        var oldShare = await database.ReportShares.SingleAsync();
+        oldShare.TokenHash = new ReportShareTokenService(new EphemeralDataProtectionProvider()).HashToken("old-link");
+        await database.SaveChangesAsync();
+        access = Assert.IsType<SharedReportAccess>(Assert.IsType<OkObjectResult>((await controller.Resolve(share.Id, new() { Token = "old-link" })).Result).Value);
+        Assert.Empty(access.SoilReport!.Photos!);
         Assert.Equal(documentJson, (await database.SoilReportRevisions.SingleAsync()).DocumentJson);
     }
 

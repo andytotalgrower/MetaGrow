@@ -8,7 +8,7 @@
 
 @* Screen tables remain continuous; the two amount sections share print's automatic orientation. *@
 @* Page titles use explicit title case so screen, shared and printed reports all present the same headings. *@
-<article class="soil-report survey-print-report @(PrintLayout ? "compact-print" : "compact-screen")" @ref="_reportElement">
+<article class="soil-report survey-print-report @(PrintLayout ? "compact-print" : "compact-screen") @(PrintPhotos ? "include-print-photos" : "")" @ref="_reportElement">
     @* Render actual sections in the saved order; the cover is fixed first. *@
     @foreach (var reportSection in (Sections ?? new SoilReportSectionPreference()).OrderedSections)
     {
@@ -484,11 +484,44 @@
         }
     </section>
     }
+    @* Internal documents are available to staff but never appear in a printed grower index. *@
+    @if (reportSection == SoilReportSection.SupportingDocuments && Show(reportSection)
+        && Document.Attachments.Any(item => !PrintLayout || item.Share))
+    {
+        <section class="soil-sheet">
+            <SoilReportSheetHeader Document="Document" Brand="Brand" Title="Supporting Documents" />
+            <ReportAttachmentList Items="Document.Attachments" PrintLayout="PrintLayout"
+                StaffPath="@($"/downloads/soil/{Document.SurveyId}/{Document.Id}")"
+                ArchiveName="@($"Soil-{Document.SurveyId}-Rev{Document.Revision}.zip")" />
+        </section>
+    }
+    @* Keep the photo grid in the shared print pipeline so images and wrapped captions are ready before printing. *@
+    @if (reportSection == SoilReportSection.Photos && Show(reportSection) && (!PrintLayout || PrintPhotos)
+        && Document.ReportedPhotos is { Count: > 0 } photos)
+    {
+        <section class="soil-sheet landscape-sheet" aria-label="Survey photos">
+            <SoilReportSheetHeader Document="Document" Brand="Brand" Title="Survey Photos" />
+            <div class="photo-grid" style="@ReportPhotoPrinting.PrintStyle(PhotoLayout, photos.Count)">
+                @foreach (var photo in photos)
+                {
+                    <figure>
+                        <a href="@photo.Url" target="_blank" rel="noopener noreferrer" title="Open full size">
+                            <img src="@photo.Url" loading="lazy" alt="@($"Survey photo for {photo.BlockName}")" />
+                        </a>
+                        <figcaption>
+                            <strong>@photo.BlockName</strong>
+                            @if (!string.IsNullOrWhiteSpace(photo.Comments)) { <span>@photo.Comments</span> }
+                        </figcaption>
+                    </figure>
+                }
+            </div>
+        </section>
+    }
     }
     @if (IncludePrintFooter)
     {
         @* String component parameters need expressions to render the report's values, including the printed page footer. *@
-        <SurveyReportFooter Brand="Brand" PropertyName="@Document.PropertyName" SurveyDate="Document.SurveyDate" AgronomistName="@Document.Agronomist" AgronomistPhone="@Document.AgronomistPhone" Reference="@($"{Document.MaterialLabel} {Document.SurveyId} · rev {Document.Revision}")" Portrait="true" AllowSoilLandscape="@(_requirementsLayout.Landscape || _balanceLayout.Landscape)" />
+        <SurveyReportFooter Brand="Brand" PropertyName="@Document.PropertyName" SurveyDate="Document.SurveyDate" AgronomistName="@Document.Agronomist" AgronomistPhone="@Document.AgronomistPhone" Reference="@($"{Document.MaterialLabel} {Document.SurveyId} · rev {Document.Revision}")" Portrait="true" AllowSoilLandscape="@(_requirementsLayout.Landscape || _balanceLayout.Landscape || PrintPhotos)" />
     }
 </article>
 
@@ -543,6 +576,9 @@
     [Parameter] public EventCallback CancelRateGrouping { get; set; }
     // Historical previews must not replace the current report's global print-page footer rules.
     [Parameter] public bool IncludePrintFooter { get; set; } = true;
+    [Parameter] public string PhotoLayout { get; set; } = ReportPhotoPrinting._none;
+    private bool PrintPhotos => PrintLayout && PhotoLayout != ReportPhotoPrinting._none
+        && Show(SoilReportSection.Photos) && Document.ReportedPhotos.Count > 0;
     private ReportBrandOption Brand => ReportBranding.Get(BrandKey);
     private List<SoilReportBlock> Included => Document.ReportedBlocks;
     // Staff and shared reports use the same visibility choice for the screen and print layouts.

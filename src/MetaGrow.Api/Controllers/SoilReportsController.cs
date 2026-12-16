@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using ApiModels.MetaGrow;
 using MetaGrow.Api.Data;
+using MetaGrow.Api.Services;
 using MetaGrow.Api.Services.SoilReports;
 using MetaGrow.Shared.Models;
 using Microsoft.AspNetCore.Authorization;
@@ -12,7 +13,7 @@ namespace MetaGrow.Api.Controllers;
 
 [ApiController, Route("soil-reports")]
 [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist)]
-public sealed class SoilReportsController(SoilReportService _reports, ApplicationDbContext _database) : ControllerBase
+public sealed class SoilReportsController(SoilReportService _reports, ApplicationDbContext _database, SoilReportPhotos? _photos = null) : ControllerBase
 {
     private string AccessToken => Request.Headers.Authorization.ToString().Replace("Bearer ", "", StringComparison.OrdinalIgnoreCase);
     private SoilReportActor Actor => new(User.FindFirstValue(ClaimTypes.NameIdentifier)!,
@@ -100,9 +101,35 @@ public sealed class SoilReportsController(SoilReportService _reports, Applicatio
         var revision = await _database.SoilReportRevisions.AsNoTracking().SingleOrDefaultAsync(item => item.SurveyId == surveyId && item.Id == id);
         if (revision is null) return NotFound();
         var document = JsonSerializer.Deserialize<SoilReportDocument>(revision.DocumentJson)!;
+        // Historical previews get the same read-only fallback as the active workspace.
+        if (_photos is not null && document.Photos is null && !string.IsNullOrWhiteSpace(revision.SourceJson))
+            await _photos.PopulateAsync(document, JsonSerializer.Deserialize<SoilReportSource>(revision.SourceJson)!);
         document.Status = await _database.SoilReportAudits.Where(item => item.RevisionId == id).OrderByDescending(item => item.Id)
             .Select(item => item.Status).FirstOrDefaultAsync() ?? "Editing";
         return Ok(document);
+    }
+
+    // The multipart manifest carries only ordering, visibility and references to the loaded revision.
+    [HttpPost("{surveyId:int:min(1)}/attachments")]
+    [RequestSizeLimit(28 * 1024 * 1024)]
+    public Task<IActionResult> SaveAttachments(int surveyId, [FromForm] string manifest, [FromForm] List<IFormFile> files) =>
+        Run(async () =>
+        {
+            ReportAttachmentChange? change;
+            try { change = JsonSerializer.Deserialize<ReportAttachmentChange>(manifest, JsonSerializerOptions.Web); }
+            catch (JsonException) { throw new ArgumentException("Invalid document list."); }
+            return await _reports.SaveAttachments(surveyId, change ?? throw new ArgumentException("Missing document list."), files, Actor);
+        });
+
+    // Staff can also download the original files from a saved historical revision.
+    [HttpGet("{surveyId:int:min(1)}/revisions/{id:guid}/attachments/{fileId:guid?}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> DownloadAttachments(int surveyId, Guid id, Guid? fileId)
+    {
+        var revision = await _database.SoilReportRevisions.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id && row.SurveyId == surveyId);
+        if (revision is null) return NotFound();
+        var document = JsonSerializer.Deserialize<SoilReportDocument>(revision.DocumentJson)!;
+        return await new ReportAttachmentStore(_database).DownloadAsync(document.Attachments, fileId, $"Soil-{surveyId}-Rev{revision.Number}.zip");
     }
 
     private async Task<IActionResult> Run(Func<Task<object>> operation)

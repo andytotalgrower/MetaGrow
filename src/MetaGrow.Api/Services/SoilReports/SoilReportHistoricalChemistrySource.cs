@@ -1,5 +1,4 @@
 using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 using ApiModels.MetaGrow;
 using Metagen.Shared.Services;
@@ -25,13 +24,7 @@ public sealed class TgsSoilReportHistoricalChemistrySource : ISoilReportHistoric
     public TgsSoilReportHistoricalChemistrySource(HttpClient client, ISettingsService settings)
     {
         _client = client;
-        // Match TgsApiService precedence, including the host's optional local development BaseAddress.
-        var rootOverride = Environment.GetEnvironmentVariable("METAGROW_TGS_API_URL");
-        var root = !string.IsNullOrWhiteSpace(rootOverride) ? rootOverride
-            : client.BaseAddress?.AbsoluteUri ?? settings.GetEncryptedSetting("TgsApiUrl");
-        _rootUri = new Uri(root.TrimEnd('/') + "/", UriKind.Absolute);
-        var credentials = settings.GetEncryptedSetting("TgsApiGuid") + ":" + settings.GetEncryptedSetting("TgsApiEmail");
-        _authorization = new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(credentials)));
+        (_rootUri, _authorization) = SoilReportTgsConnection.Resolve(client, settings);
     }
 
     public async Task<IReadOnlyList<SoilReportLabSample>> GetAsync(IReadOnlyCollection<int> labSoilIds,

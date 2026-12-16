@@ -17,8 +17,10 @@ public sealed class ReportShareApiClient(
         SendAuthenticated<MetaGrowReportShareDto[]>(HttpMethod.Get,
             $"report-shares/survey/{surveyId}?reportArea={Uri.EscapeDataString(reportArea)}");
 
-    public Task<(MetaGrowReportShareDto?, string?)> CreateAsync(int surveyId, string reportArea, string? name, Guid? soilRevisionId = null) =>
-        SendAuthenticated<MetaGrowReportShareDto>(HttpMethod.Post, "report-shares",
+    // Bind document inclusion to the list shown in the dialog, even if preferences change in another tab.
+    public Task<(MetaGrowReportShareDto?, string?)> CreateAsync(int surveyId, string reportArea, string? name, Guid? soilRevisionId = null, bool includeDocuments = false) =>
+        SendAuthenticated<MetaGrowReportShareDto>(HttpMethod.Post, reportArea == MetaGrowReportAreas.Soil
+            ? $"report-shares?includeDocuments={includeDocuments}" : "report-shares",
             new MetaGrowReportShareCreateRequest { SurveyId = surveyId, ReportArea = reportArea, Name = name, SoilRevisionId = soilRevisionId });
 
     public async Task<string?> RevokeAsync(Guid id)
