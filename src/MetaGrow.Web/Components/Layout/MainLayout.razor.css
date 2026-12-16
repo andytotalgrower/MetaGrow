@@ -35,7 +35,8 @@
     padding: 2rem 1.5rem 1.5rem;
 }
 
-.nav-buttons-container { align-items: center; display: flex; gap: 0.625rem; min-height: 2rem; }
+/* Allow the labelled preview switch to wrap on narrow screens without covering page content. */
+.nav-buttons-container { align-items: center; display: flex; flex-wrap: wrap; flex-shrink: 0; gap: 0.625rem; min-height: 2rem; }
 ::deep .nav-buttons-container > a { color: inherit; }
 ::deep .nav-buttons-container .back-button { padding-left: 0; padding-right: 0.25rem; }
 /* Keep a comfortable click target around the account icon. */
@@ -50,6 +51,12 @@
     min-height: 0;
 }
 .switcher-panel { margin-left: auto; }
+/* Keep the full preview label on phones. Larger text can still wrap the toolbar as needed. */
+@media (max-width: 480px) {
+    .nav-buttons-container { gap: .375rem; margin-inline: -.75rem; }
+    .nav-buttons-container ::deep .back-button.dxbl-btn { padding-inline: .35rem; }
+    .nav-buttons-container ::deep .back-button .dxbl-btn-caption { display: none; }
+}
 
 #blazor-error-ui {
     background: var(--mg-warning-surface);

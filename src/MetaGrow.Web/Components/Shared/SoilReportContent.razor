@@ -396,9 +396,10 @@
                     {
                         <div class="detail-key">@StatusKey<span class="average-key">▼ Survey average (above bar)</span><span class="overflow-key">@OffScaleArrow("left") @OffScaleArrow("right") Beyond scale</span></div>
                         <table class="detail-results"><thead><tr><th>Measure / unit</th><th>Result</th><th>Range</th><th>Against target range</th></tr></thead><tbody>
+                            @* Parenthesise section expressions in both tables to avoid the Razor section directive. *@
                             @foreach (var section in page.Measures.GroupBy(measure => measure.Section))
                             {
-                                <tr class="section-row"><th colspan="4" style="@($"border-left:4px solid {section.First().SectionColour}")">@section.Key</th></tr>
+                                <tr class="section-row"><th colspan="4" style="@($"border-left:4px solid {section.First().SectionColour}")">@(section.Key)</th></tr>
                                 @foreach (var measure in section)
                                 {
                                     var value = GetValue(block, measure.Key);
@@ -658,7 +659,7 @@
             <table class="status-matrix" style="@FormattableString.Invariant($"--matrix-measure-units: {matrix.Measures.Sum(measure => matrix.Widths[measure.Key])}")">
                 <colgroup><col class="matrix-block-column" />@foreach (var measure in matrix.Measures) { <col class="matrix-value-column" style="@FormattableString.Invariant($"--matrix-column-units: {matrix.Widths[measure.Key]}")" /> }</colgroup>
                 <thead>
-                    <tr class="matrix-sections"><th scope="col" rowspan="2">Block</th>@foreach (var section in matrix.Measures.GroupBy(measure => measure.Section)) { <th scope="colgroup" colspan="@section.Count()" title="@section.Key">@section.Key</th> }</tr>
+                    <tr class="matrix-sections"><th scope="col" rowspan="2">Block</th>@foreach (var section in matrix.Measures.GroupBy(measure => measure.Section)) { <th scope="colgroup" colspan="@(section.Count())" title="@(section.Key)">@(section.Key)</th> }</tr>
                     <tr>@foreach (var measure in matrix.Measures) { <th scope="col" class="matrix-measure-heading" title="@measure.Label"><span>@(string.IsNullOrWhiteSpace(measure.ShortName) ? measure.Label : measure.ShortName)</span></th> }</tr>
                 </thead>
                 <tbody>

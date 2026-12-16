@@ -8,7 +8,7 @@
   <ItemGroup>
     <!-- Only the offline tool opens SQLite. Reuse the API model without starting its host. -->
     <InternalsVisibleTo Include="MetaGrow.Api.Tests" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.14" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <ProjectReference Include="..\..\src\MetaGrow.Api\MetaGrow.Api.csproj" />
   </ItemGroup>
 </Project>

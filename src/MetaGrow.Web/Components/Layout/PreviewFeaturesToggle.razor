@@ -1,0 +1,73 @@
+@using MetaGrow.Web.Services
+@inject UserPreferenceApiClient _preferences
+@inject PreviewFeatureState _previews
+@inject IToastNotificationService _toasts
+@inject ILogger<PreviewFeaturesToggle> _logger
+
+<DxToastProvider Name="PreviewFeatureMessages" MaxToastCount="1" StickToViewport="true" />
+<div class="preview-features" aria-busy="@(_busy ? "true" : "false")"
+     title="Try AI suggestions in multi-crop and banana reports and their editors.">
+    @if (_busy)
+    {
+        <span class="preview-progress"><DxWaitIndicator Visible="true" /></span>
+    }
+    @if (_loaded || _busy)
+    {
+        <DxCheckBox CheckType="CheckType.Switch" Checked="_previews.Enabled" Enabled="@(!_busy)"
+                    CheckedChanged="@((bool enabled) => SaveAsync(enabled))">Preview Features</DxCheckBox>
+    }
+    else
+    {
+        <DxButton Text="Retry Preview Features" RenderStyle="ButtonRenderStyle.Secondary"
+                  RenderStyleMode="ButtonRenderStyleMode.Text" Click="LoadAsync" />
+    }
+</div>
+
+@code {
+    private bool _busy = true;
+    private bool _loaded;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Load once when interactive, so prerendering never opts a page into automatic generation.
+        if (!firstRender) return;
+        await LoadAsync();
+        StateHasChanged();
+    }
+
+    private async Task LoadAsync()
+    {
+        _busy = true;
+        try
+        {
+            _previews.SetEnabled(await _preferences.GetPreviewFeaturesAsync());
+            _loaded = true;
+        }
+        catch (Exception error) { ShowError(error, "Couldn't load your preference. Use Retry to try again."); }
+        finally { _busy = false; }
+    }
+
+    private async Task SaveAsync(bool enabled)
+    {
+        // Keep the last confirmed setting on failure and serialize rapid clicks.
+        if (_busy || !_loaded || enabled == _previews.Enabled) return;
+        _busy = true;
+        try
+        {
+            await _preferences.SavePreviewFeaturesAsync(enabled);
+            _previews.SetEnabled(enabled);
+        }
+        catch (Exception error) { ShowError(error, "Couldn't save your preference. Please try again."); }
+        finally { _busy = false; }
+    }
+
+    private void ShowError(Exception error, string message)
+    {
+        _logger.LogWarning(error, "Unable to load or save Preview Features.");
+        _toasts.ShowToast(new ToastOptions
+        {
+            ProviderName = "PreviewFeatureMessages", Title = "Preview Features",
+            Text = message, RenderStyle = ToastRenderStyle.Danger
+        });
+    }
+}

@@ -42,8 +42,9 @@
                     </NavLink>
                     @if (LocalPath != "/")
                     {
-                        <NavLink href="@AddDrawerStateToUrl("/")" class="button-link">
-                            <DxButton Text="Back to Home" RenderStyle="ButtonRenderStyle.Secondary"
+                        @* The caption collapses to the back arrow on phones. *@
+                        <NavLink href="@AddDrawerStateToUrl("/")" class="button-link" aria-label="Back to Home">
+                            <DxButton Text="Back to Home" aria-label="Back to Home" title="Back to Home" RenderStyle="ButtonRenderStyle.Secondary"
                                       RenderStyleMode="ButtonRenderStyleMode.Text" CssClass="back-button"
                                       IconCssClass="icon icon-back" />
                         </NavLink>
@@ -61,6 +62,15 @@
                     </div>
                     <AuthorizeView>
                         <Authorized>
+                            @* Keep the switch interactive on static account pages as well as survey pages. *@
+                            @if (RequiresInteractiveNavigationIsland)
+                            {
+                                <PreviewFeaturesToggle @rendermode="InteractiveServer" />
+                            }
+                            else
+                            {
+                                <PreviewFeaturesToggle />
+                            }
                             @* Match the account icon in the navigation menu and name the link for assistive technology. *@
                             <NavLink href="@AddDrawerStateToUrl("/Account/Manage")"
                                      class="display-desktop account-link" aria-label="My account" title="My account">
@@ -68,7 +78,8 @@
                             </NavLink>
                             <form action="Account/Logout" method="post" class="display-desktop">
                                 <AntiforgeryToken />
-                                <DxButton Text="Log out" SubmitFormOnClick="true" RenderStyle="ButtonRenderStyle.Secondary"
+                                <DxButton aria-label="Log out" title="Log out" CssClass="btn-icon-only"
+                                          SubmitFormOnClick="true" RenderStyle="ButtonRenderStyle.Secondary"
                                           RenderStyleMode="ButtonRenderStyleMode.Text" IconCssClass="icon icon-log-out" />
                             </form>
                         </Authorized>

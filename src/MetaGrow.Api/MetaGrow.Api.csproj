@@ -5,14 +5,14 @@
     <!-- Extract page-level citations locally; the guide library never needs to upload a PDF to an AI provider. -->
     <PackageReference Include="PdfPig" Version="0.1.16" />
     <PackageReference Include="Azure.Identity" Version="1.21.0" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.14" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
     <!-- Match Metagen.Shared's patched Identity version to avoid a NuGet downgrade. -->
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
-    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.14" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <!-- Microsoft.IdentityModel.Tokens otherwise pulls in the vulnerable 10.0.2 release. -->
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.14" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.14">
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="10.0.16">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
@@ -20,7 +20,8 @@
     <PackageReference Include="OpenAI" Version="2.15.0" />
     <PackageReference Include="Serilog.AspNetCore" Version="11.0.1" />
     <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
-    <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="10.3.1" />
+    <!-- Swagger UI 11 supports net10.0. ASP.NET Core still generates the OpenAPI document. -->
+    <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" Version="11.0.1" />
     <!-- Microsoft.Extensions.DependencyModel otherwise resolves System.Text.Json 11.0.0. -->
     <PackageReference Include="System.Text.Json" Version="11.0.1" />
     <ProjectReference Include="..\MetaGrow.Shared\MetaGrow.Shared.csproj" />

@@ -67,7 +67,10 @@ builder.Services.AddMetagenAccountSettings(options =>
     options.Features = MetaGrowAccountSettingsBackend.SupportedFeatureSet;
 });
 builder.Services.AddScoped<ReportShareApiClient>();
-builder.Services.AddScoped<IReportPreferenceApiClient, ReportPreferenceApiClient>();
+// Each signed-in circuit shares its toolbar setting with the active report or editor.
+builder.Services.AddScoped<UserPreferenceApiClient>();
+builder.Services.AddScoped<IReportPreferenceApiClient>(services => services.GetRequiredService<UserPreferenceApiClient>());
+builder.Services.AddScoped<PreviewFeatureState>();
 builder.Services.AddScoped<SoilReportSectionPreferenceApiClient>();
 builder.Services.AddScoped<SoilReportDefinitionApiClient>();
 builder.Services.AddScoped<ProductLibraryApiClient>();

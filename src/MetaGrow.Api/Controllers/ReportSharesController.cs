@@ -155,7 +155,8 @@ public sealed class ReportSharesController(
             SoilReport = soilDocument,
             SoilSections = soilSections,
             // Use the creator's current preference only after validating this share token.
-            BrandKey = await new ReportBrandPreferenceStore(_database).GetAsync(share.CreatedByUserId)
+            // Shared links inherit branding only. Preview features are private to the signed-in app.
+            BrandKey = await new UserPreferenceStore(_database).GetReportBrandAsync(share.CreatedByUserId)
         });
     }
 

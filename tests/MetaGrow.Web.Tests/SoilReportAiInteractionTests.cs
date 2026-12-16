@@ -5,12 +5,14 @@ using System.Security.Claims;
 using DevExpress.Blazor;
 using Metagen.Shared.Services;
 using MetaGrow.Shared.Models;
+using MetaGrow.Web.Components.Layout;
 using MetaGrow.Web.Components.Pages;
 using MetaGrow.Web.Components.Shared;
 using MetaGrow.Web.Models;
 using MetaGrow.Web.Services;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.DataProtection;
@@ -82,6 +84,8 @@ public sealed class SoilReportAiInteractionTests
         var core = (SurveyCore)api;
         core.ReadWording = () => handler.Accepted?.Wording.Values.Single();
         collection.AddSingleton(api);
+        var previews = new PreviewFeatureState();
+        collection.AddSingleton(previews);
         collection.AddSingleton<IReportPreferenceApiClient>(new SurveyReportParityTests.TestReportPreferences(ReportBranding.MetagenKey));
         collection.AddSingleton(new SurveyWorkflowClient(null!, null!, null!, null!));
         collection.AddSingleton(new ReportShareApiClient(null!, null!, null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<ReportShareApiClient>.Instance));
@@ -122,6 +126,10 @@ public sealed class SoilReportAiInteractionTests
             capture.Buttons.Last(b => b.Attributes is not null && b.Attributes.TryGetValue("aria-label", out var name) && name?.ToString() == label)
                 .Click.InvokeAsync(new MouseEventArgs()));
         if (!fromEditor) Assert.Empty(handler.Paths);
+        // No draft is mounted before opt-in, including when returning with a cached editor draft.
+        Assert.Null(capture.Review);
+        Assert.DoesNotContain("Review suggestions", await renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
+        await renderer.Dispatcher.InvokeAsync(() => previews.SetEnabled(true));
         Assert.Equal(1, core.Reads);
         Assert.Contains("Review suggestions", await renderer.Dispatcher.InvokeAsync(root.ToHtmlString));
         // Static HTML never runs OnAfterRender. Simulate the interactive mount of the private report.
@@ -161,6 +169,112 @@ public sealed class SoilReportAiInteractionTests
         await RenderInteractive();
         Assert.Equal(fromEditor ? 3 : 2, handler.Paths.Count);
         Assert.Empty(next.Pending);
+    }
+
+    // Exercise the real toolbar and an already open editor in the same signed-in circuit.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Preview_switch_controls_automatic_editor_drafts_and_preserves_accepted_text(bool banana, bool previouslyEnabled)
+    {
+        using var preferences = new PreviewHandler { Enabled = previouslyEnabled };
+        using var suggestions = new CropSuggestionsHandler();
+        var store = new ServerTokenStore(new MemoryDistributedCache(Options.Create(new MemoryDistributedCacheOptions())), new EphemeralDataProtectionProvider());
+        await store.SetAsync("test-session", new("test-access", DateTime.UtcNow.AddMinutes(15), "test-refresh"));
+        var tokens = new ApiTokenService(store, null!);
+        var api = DispatchProxy.Create<ITgsApiService, SurveyCore>();
+        var collection = new ServiceCollection().AddLogging();
+        collection.AddAuthorizationCore();
+        collection.AddCascadingAuthenticationState();
+        collection.AddSingleton<AuthenticationStateProvider>(new UserState());
+        collection.AddSingleton<AntiforgeryStateProvider, TestAntiforgery>();
+        collection.AddDevExpressBlazor();
+        collection.AddSingleton(api);
+        collection.AddSingleton<PreviewFeatureState>();
+        collection.AddSingleton(new UserPreferenceApiClient(new ClientFactory(preferences), new UserState(), tokens));
+        collection.AddSingleton(new MultiCropAiApiClient(new ClientFactory(suggestions), new UserState(), tokens));
+        collection.AddSingleton(new SurveyWorkflowClient(new UserState(),
+            new AccountApiClient(null!, new Microsoft.AspNetCore.Http.HttpContextAccessor(), tokens), tokens, api));
+        collection.AddSingleton(new SampleSurveyDeletionApiClient(null!, null!, null!, null!));
+        collection.AddSingleton<NavigationManager, TestNavigation>();
+        collection.AddSingleton<IJSRuntime, NoJavaScript>();
+        collection.AddSingleton<IComponentActivator, CaptureComponents>();
+        await using var services = collection.BuildServiceProvider();
+        await using var renderer = new HtmlRenderer(services, services.GetRequiredService<ILoggerFactory>());
+        var capture = (CaptureComponents)services.GetRequiredService<IComponentActivator>();
+        var parameters = ParameterView.FromDictionary(new Dictionary<string, object?> { ["SurveyId"] = 10 });
+        var editor = await renderer.Dispatcher.InvokeAsync(() => banana
+            ? renderer.RenderComponentAsync<BananaEditor>(parameters)
+            : renderer.RenderComponentAsync<MultiCropEditor>(parameters));
+        var toolbar = await renderer.Dispatcher.InvokeAsync(() => renderer.RenderComponentAsync<MainLayout>());
+        var markup = await renderer.Dispatcher.InvokeAsync(toolbar.ToHtmlString);
+        Assert.Contains("Preview Features", markup);
+        Assert.Contains("action=\"Account/Logout\"", markup);
+        Assert.Contains("type=\"submit\"", markup);
+        Assert.Contains("aria-label=\"Log out\"", markup);
+        Assert.Contains("title=\"Log out\"", markup);
+        Assert.Contains("icon icon-log-out", markup);
+        Assert.DoesNotContain(">Log out<", markup);
+        Assert.Null(capture.Crop);
+        await renderer.Dispatcher.InvokeAsync(() => (Task)typeof(PreviewFeaturesToggle)
+            .GetMethod("OnAfterRenderAsync", _hidden)!.Invoke(capture.Toggle, [true])!);
+        var toggle = capture.LastBlockCheckBox!;
+        Assert.Equal(CheckType.Switch, toggle.CheckType);
+        Assert.Equal(previouslyEnabled, toggle.Checked);
+        Assert.Equal(previouslyEnabled, capture.Crop is not null);
+        Task Switch(bool enabled) => renderer.Dispatcher.InvokeAsync(() => toggle.CheckedChanged.InvokeAsync(enabled));
+
+        if (!previouslyEnabled)
+        {
+            // A failed preference write must not start a paid request.
+            preferences.FailWrite = true;
+            await Switch(true);
+            Assert.Null(capture.Crop);
+            Assert.False(toggle.Checked);
+            preferences.FailWrite = false;
+            await Switch(true);
+        }
+        Assert.True(preferences.Enabled);
+        Assert.True(toggle.Checked);
+        var review = capture.Crop!;
+        await renderer.Dispatcher.InvokeAsync(() => (Task)typeof(MultiCropAiSuggestions)
+            .GetMethod("OnAfterRenderAsync", _hidden)!.Invoke(review, [true])!);
+        Assert.Single(suggestions.Paths);
+        await renderer.Dispatcher.InvokeAsync(() => (Task)typeof(MultiCropAiSuggestions)
+            .GetMethod("Accept", _hidden)!.Invoke(review, [review.Session.Pending.Single()])!);
+        await Switch(false);
+        Assert.False(preferences.Enabled);
+        var html = await renderer.Dispatcher.InvokeAsync(editor.ToHtmlString);
+        Assert.DoesNotContain("suggestion-bar", html);
+        Assert.Contains("Some fruit drop.", html);
+        Assert.NotNull(review.Session.ReviewForSave());
+        Assert.Equal(2, suggestions.Paths.Count);
+    }
+
+    // Supply the toolbar's logout form without starting the web host.
+    private sealed class TestAntiforgery : AntiforgeryStateProvider
+    {
+        public override AntiforgeryRequestToken GetAntiforgeryToken() => new("test-value", "test-field");
+    }
+
+    private sealed class PreviewHandler : HttpMessageHandler
+    {
+        public bool Enabled { get; set; }
+        public bool FailWrite { get; set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.Equal("test-access", request.Headers.Authorization?.Parameter);
+            Assert.Equal("/preferences/preview-features", request.RequestUri!.AbsolutePath);
+            if (request.Method == HttpMethod.Get)
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(Enabled) };
+            Assert.Equal(HttpMethod.Put, request.Method);
+            if (FailWrite) return new(HttpStatusCode.ServiceUnavailable);
+            Enabled = await request.Content!.ReadFromJsonAsync<bool>(token);
+            return new(HttpStatusCode.NoContent);
+        }
     }
 
     // Return saved report text only after the simulated API receives an explicit acceptance.
@@ -355,6 +469,7 @@ public sealed class SoilReportAiInteractionTests
         public IReadOnlyList<DxButton> Buttons => _buttons;
         public SoilReportAiActions? Actions { get; private set; }
         public MultiCropAiSuggestions? Crop { get; private set; }
+        public PreviewFeaturesToggle? Toggle { get; private set; }
         public SurveyReportSuggestions? Review { get; private set; }
         public DxCheckBox<bool>? LastBlockCheckBox { get; private set; }
         public DxMemo? Wording { get; private set; }
@@ -366,6 +481,7 @@ public sealed class SoilReportAiInteractionTests
             if (component is DxButton button) _buttons.Add(button);
             if (component is SoilReportAiActions actions) Actions = actions;
             if (component is MultiCropAiSuggestions crop) Crop = crop;
+            if (component is PreviewFeaturesToggle toggle) Toggle = toggle;
             if (component is SurveyReportSuggestions review) Review = review;
             if (component is DxCheckBox<bool> checkbox) LastBlockCheckBox = checkbox;
             if (component is DxMemo memo) Wording = memo;

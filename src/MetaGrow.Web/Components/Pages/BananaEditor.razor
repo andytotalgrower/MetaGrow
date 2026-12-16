@@ -1,4 +1,5 @@
 @page "/surveys/banana/{SurveyId:int}/edit"
+@inherits PreviewFeatureComponentBase
 @using ApiModels
 @using ApiModels.MetaGrow
 @using MetaGrow.Web.Models
@@ -192,8 +193,8 @@
                     <span class="editor-kicker">Report content</span>
                     <h2 id="banana-comments-heading">Detailed agronomist comments</h2>
                 </div>
-                @* Drafting runs separately from the normal editor and never gates a manual save. *@
-                @if (_editor.Survey.StatusId == MultiCropSurveyStatus.InProgress && _review is not null)
+                @* Unmount automatic drafting on opt-out. Keep the session for text already accepted into this edit. *@
+                @if (PreviewFeaturesEnabled && _editor.Survey.StatusId == MultiCropSurveyStatus.InProgress && _review is not null)
                 {
                     <MultiCropAiSuggestions @key="_review" Session="_review" Busy="_busy" Changed="StateHasChanged" />
                 }

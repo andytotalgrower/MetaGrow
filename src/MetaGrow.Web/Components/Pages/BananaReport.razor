@@ -1,4 +1,5 @@
 @page "/surveys/banana/{SurveyId:int}/report"
+@inherits PreviewFeatureComponentBase
 @using ApiModels
 @using ApiModels.MetaGrow
 @using Metagen.Shared.Services
@@ -554,8 +555,8 @@
     private SurveyReportSuggestions? _reportSuggestions;
     private int _loadGeneration;
 
-    // Only mount the interactive review for an unfinished, private report with room for suggestions.
-    private bool CanReviewSuggestions => !Shared && !Print && _report is { StatusId: MultiCropSurveyStatus.InProgress }
+    // The review starts an automatic request when mounted, so gate both the draft and its toolbar button.
+    private bool CanReviewSuggestions => PreviewFeaturesEnabled && !Shared && !Print && _report is { StatusId: MultiCropSurveyStatus.InProgress }
         && _report.Comments.All(comment => string.IsNullOrWhiteSpace(comment.Text));
 
     private Task ReviewSuggestions() => _reportSuggestions?.Open() ?? Task.CompletedTask;

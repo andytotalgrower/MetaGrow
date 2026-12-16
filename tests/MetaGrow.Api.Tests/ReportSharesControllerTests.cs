@@ -217,10 +217,12 @@ public sealed class ReportSharesControllerTests
         Assert.Equal(57646, resolved.SurveyId);
         Assert.Equal(MetaGrowReportAreas.Banana, resolved.ReportArea);
 
-        // Existing links follow their creator's preference, regardless of who opens the link.
+        // Existing links follow their creator's branding even when private previews are enabled.
         database.Users.Add(new ApplicationUser { Id = "user-1" });
         await database.SaveChangesAsync();
-        await new ReportBrandPreferenceStore(database).SaveAsync("user-1", ReportBrandPreference._tgs);
+        var preferences = new UserPreferenceStore(database);
+        await preferences.SaveReportBrandAsync("user-1", ReportBrandPreference._tgs);
+        await preferences.SavePreviewFeaturesAsync("user-1", true);
         controller.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
         var brandedResult = await controller.Resolve(created.Id, new MetaGrowReportShareResolveRequest { Token = created.Token });
         var branded = Assert.IsType<SharedReportAccess>(Assert.IsType<OkObjectResult>(brandedResult.Result).Value);

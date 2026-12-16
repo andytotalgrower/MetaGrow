@@ -103,7 +103,8 @@ builder.Services.AddAuthorization();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<PasskeyService>();
 builder.Services.AddScoped<IReportShareTokenService, ReportShareTokenService>();
-builder.Services.AddScoped<ReportBrandPreferenceStore>();
+// Report branding and preview opt-in use separate keys in the same account store.
+builder.Services.AddScoped<UserPreferenceStore>();
 builder.Services.AddScoped<SoilReportSectionPreferenceStore>();
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportDefinitionStore>();
 builder.Services.AddScoped<MetaGrow.Api.Services.SoilReports.SoilReportService>();

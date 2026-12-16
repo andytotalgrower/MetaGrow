@@ -27,7 +27,7 @@ namespace MetaGrow.Web.Tests;
 
 public class SurveyReportParityTests
 {
-    // Both the toolbar and the interactive draft belong only on a private, editable report.
+    // Even with previews enabled, the toolbar and draft belong only on a private, editable report.
     [Theory]
     [InlineData(10, false, false, true)]
     [InlineData(10, false, true, false)]
@@ -42,12 +42,12 @@ public class SurveyReportParityTests
         {
             ["Report"] = new MultiCropOnlineReportDto { SurveyId = 31, StatusId = status },
             ["Shared"] = shared
-        }, new TestReportPreferences(ReportBranding.MetagenKey), print: print);
+        }, new TestReportPreferences(ReportBranding.MetagenKey), print: print, previews: true);
         var banana = await RenderParameters<BananaReport>(new()
         {
             ["Report"] = new BananaOnlineReportDto { SurveyId = 31, StatusId = status },
             ["Shared"] = shared
-        }, new TestReportPreferences(ReportBranding.MetagenKey), print: print);
+        }, new TestReportPreferences(ReportBranding.MetagenKey), print: print, previews: true);
         foreach (var report in new[] { html, banana })
         {
             Assert.Equal(expected, report.Contains("Review suggestions"));
@@ -62,12 +62,12 @@ public class SurveyReportParityTests
         {
             ["Report"] = new BananaOnlineReportDto { SurveyId = 31, StatusId = 10,
                 Comments = [new() { Title = "Additional comments", Text = "Already reviewed." }] }
-        }, new TestReportPreferences(ReportBranding.MetagenKey));
+        }, new TestReportPreferences(ReportBranding.MetagenKey), previews: true);
         var multi = await RenderParameters<MultiCropReport>(new()
         {
             ["Report"] = new MultiCropOnlineReportDto { SurveyId = 31, StatusId = 10, KeyFindings = ["Existing finding"],
                 Comments = [new() { Text = "A" }, new() { Text = "B" }, new() { Text = "C" }, new() { Text = "D" }] }
-        }, new TestReportPreferences(ReportBranding.MetagenKey));
+        }, new TestReportPreferences(ReportBranding.MetagenKey), previews: true);
         Assert.DoesNotContain("Review suggestions", banana);
         Assert.DoesNotContain("Review suggestions", multi);
     }
@@ -202,6 +202,7 @@ public class SurveyReportParityTests
         collection.AddSingleton(api);
         collection.AddSingleton<IJSRuntime, NoJavaScript>();
         collection.AddSingleton<NavigationManager, TestNavigation>();
+        collection.AddSingleton<PreviewFeatureState>();
         collection.AddSingleton<IReportPreferenceApiClient>(new TestReportPreferences(ReportBranding.MetagenKey));
         collection.AddSingleton(new ReportShareApiClient(null!, null!, null!, Microsoft.Extensions.Logging.Abstractions.NullLogger<ReportShareApiClient>.Instance));
         collection.AddSingleton<IComponentActivator, ReportQaActivator>();
@@ -891,7 +892,7 @@ public class SurveyReportParityTests
         }
     }
 
-    private static async Task<string> RenderParameters<T>(Dictionary<string, object?> parameters, IReportPreferenceApiClient? preferences = null, ITgsApiService? api = null, bool print = false) where T : IComponent
+    private static async Task<string> RenderParameters<T>(Dictionary<string, object?> parameters, IReportPreferenceApiClient? preferences = null, ITgsApiService? api = null, bool print = false, bool previews = false) where T : IComponent
     {
         var collection = new ServiceCollection().AddLogging();
         if (print) collection.AddSingleton<IComponentActivator, PrintActivator>();
@@ -899,6 +900,9 @@ public class SurveyReportParityTests
         collection.AddSingleton(api ?? DispatchProxy.Create<ITgsApiService, EmptyProxy>());
         collection.AddSingleton<IJSRuntime, NoJavaScript>();
         collection.AddSingleton(preferences ?? DispatchProxy.Create<IReportPreferenceApiClient, EmptyProxy>());
+        var previewState = new PreviewFeatureState();
+        previewState.SetEnabled(previews);
+        collection.AddSingleton(previewState);
         // The delivery action reads its versioned survey only when clicked.
         collection.AddSingleton(new SurveyWorkflowClient(null!, null!, null!, null!));
         // The unopened sharing dialog does not issue API requests during report rendering.

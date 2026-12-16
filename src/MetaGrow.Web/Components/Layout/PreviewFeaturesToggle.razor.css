@@ -1,0 +1,4 @@
+/* Reserve the switch's space while loading or saving, so neighbouring buttons stay put. */
+.preview-features { position: relative; display: flex; align-items: center; white-space: nowrap; }
+.preview-progress { position: absolute; display: flex; justify-content: center; width: 3.25rem; }
+.preview-features[aria-busy="true"] ::deep .dxbl-checkbox-check-element { visibility: hidden; }

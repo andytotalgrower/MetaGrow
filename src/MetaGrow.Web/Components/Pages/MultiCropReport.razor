@@ -1,4 +1,5 @@
 @page "/surveys/multicrop/{SurveyId:int}/report"
+@inherits PreviewFeatureComponentBase
 @using ApiModels
 @using ApiModels.MetaGrow
 @using Metagen.Shared.Services
@@ -404,6 +405,7 @@
     private RenderFragment RenderCharts(bool historical) => @<text>
         @foreach (var reportSection in ReportSections.Where(item => item.Section.IsHistorical == historical))
         {
+            // Use explicit expressions in the markup below because .NET 10 Razor treats @section as a directive.
             var section = ReportChartLayout.WithBlocksOnAxis(reportSection.Section);
             var chartId = $"section-{section.Code}-{reportSection.Sequence}";
             <section class="report-panel chart-panel" aria-labelledby="@chartId">
@@ -412,7 +414,7 @@
                      alt="@SelectedBrand.AltText" />
                 <div class="section-heading">
                     <span class="section-kicker">@(section.IsHistorical ? "Survey history" : reportSection.GroupName)</span>
-                    <h2 id="@chartId">@section.Title</h2>
+                    <h2 id="@chartId">@(section.Title)</h2>
                     <p class="no-print">Move over a point or bar for its value. Select a legend item to show or hide that series.</p>
                 </div>
 
@@ -451,7 +453,7 @@
                             </div>
                         </DxChartTooltip>
                     </DxChart>
-                    <MultiCropPrintChart Section="@section" />
+                    <MultiCropPrintChart Section="@(section)" />
                 }
                 else
                 {
@@ -485,7 +487,7 @@
                             </div>
                         </DxChartTooltip>
                     </DxChart>
-                    <MultiCropPrintChart Section="@section" FixedAxisMaximum="100" PercentageAxis="true" />
+                    <MultiCropPrintChart Section="@(section)" FixedAxisMaximum="100" PercentageAxis="true" />
                 }
             </section>
         }
@@ -619,8 +621,8 @@
     private SurveyReportSuggestions? _reportSuggestions;
     private int _loadGeneration;
 
-    // Only mount the interactive review for an unfinished, private report with room for suggestions.
-    private bool CanReviewSuggestions => !Shared && !Print && _report is { StatusId: MultiCropSurveyStatus.InProgress }
+    // The review starts an automatic request when mounted, so gate both the draft and its toolbar button.
+    private bool CanReviewSuggestions => PreviewFeaturesEnabled && !Shared && !Print && _report is { StatusId: MultiCropSurveyStatus.InProgress }
         && (_report.KeyFindings.All(string.IsNullOrWhiteSpace) || _report.Comments.Count < 4);
 
     private Task ReviewSuggestions() => _reportSuggestions?.Open() ?? Task.CompletedTask;
