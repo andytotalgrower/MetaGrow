@@ -30,3 +30,6 @@ public sealed class ReportAttachmentEdit
 }
 
 public sealed record ReportAttachmentChange(Guid RevisionId, long Version, List<ReportAttachmentEdit> Items);
+
+// A survey can have documents while waiting for the lab, before a report revision exists.
+public sealed record SurveyReportDocuments(Guid RevisionId, long Version, string Status, List<ReportAttachment> Items);

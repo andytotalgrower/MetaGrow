@@ -10,6 +10,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<ReportShare> ReportShares => Set<ReportShare>();
     // File bytes are loaded only on download, never with a report or a list of revisions.
     public DbSet<ReportAttachmentFile> ReportAttachmentFiles => Set<ReportAttachmentFile>();
+    // Surveys can receive documents before a template or lab results are available.
+    public DbSet<PendingSoilReportAttachments> PendingSoilReportAttachments => Set<PendingSoilReportAttachments>();
     public DbSet<SoilReportState> SoilReportStates => Set<SoilReportState>();
     public DbSet<SoilReportRevision> SoilReportRevisions => Set<SoilReportRevision>();
     public DbSet<SoilReportAudit> SoilReportAudits => Set<SoilReportAudit>();

@@ -27,6 +27,51 @@ namespace MetaGrow.Api.Tests;
 public sealed class ReportAttachmentTests
 {
     [Fact]
+    public async Task Survey_documents_before_template_selection_follow_the_first_report_without_reupload()
+    {
+        // A drop on the survey must work before any report exists, without forcing the lab workflow.
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new ApplicationDbContext(new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        db.SoilReportDefinitions.AddRange(SoilReportDefinitionTests.SeedDefinitions());
+        await db.SaveChangesAsync();
+        var tgs = DispatchProxy.Create<ITgsApiService, SoilReportTests.SoilInputs>();
+        var stub = (SoilReportTests.SoilInputs)(object)tgs;
+        stub.SourceData = SoilReportTests.Source();
+        var service = new SoilReportService(db, tgs, new(db), NullLogger<SoilReportService>.Instance);
+        var actor = new SoilReportActor("owner", "owner@example.test", false);
+        var change = new ReportAttachmentChange(Guid.Empty, 0, [new() { Title = "Blend", UploadIndex = 0, Share = true }]);
+        var bytes = "%PDF-1.4 blend %%EOF"u8.ToArray();
+        var pending = await service.SavePendingDocuments(10, change, [Upload("blend.pdf", bytes)], actor);
+        var file = Assert.Single(pending.Items);
+        Assert.Equal(file, Assert.Single((await service.SurveyDocuments(10)).Items));
+        Assert.Empty((await service.SurveyDocuments(11)).Items);
+        Assert.False(await db.SoilReportStates.AnyAsync());
+        Assert.DoesNotContain(nameof(ITgsApiService.GetSoilReportSource), stub.Calls);
+        var controller = new SoilReportsController(service, db);
+        Assert.Equal(bytes, Assert.IsType<FileContentResult>(await controller.DownloadAttachments(10, Guid.Empty, file.Id)).FileContents);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => service.SavePendingDocuments(10, change, [], actor));
+
+        await service.SaveSettings(new() { SurveyId = 10, TemplateId = 1, RegionId = 1 }, actor, "test");
+        var report = (await service.Open(10, actor, "test")).Document!;
+        Assert.Equal(file, Assert.Single(report.Attachments));
+        Assert.False(await db.PendingSoilReportAttachments.AnyAsync());
+        Assert.Equal(1, await db.ReportAttachmentFiles.CountAsync());
+        Assert.IsType<NotFoundResult>(await controller.DownloadAttachments(10, Guid.Empty, file.Id));
+        stub.Calls.Clear();
+        var current = await service.SurveyDocuments(10);
+        Assert.Equal(report.Id, current.RevisionId);
+        Assert.Equal(file, Assert.Single(current.Items));
+        Assert.Empty(stub.Calls);
+        // An editor opened before the first calculation cannot create a second pending list.
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => service.SavePendingDocuments(10, change, [Upload("new.pdf", bytes)], actor));
+        db.ChangeTracker.Clear();
+        Assert.Equal(1, await db.ReportAttachmentFiles.CountAsync());
+        Assert.False(await db.PendingSoilReportAttachments.AnyAsync());
+    }
+
+    [Fact]
     public async Task Multipart_upload_and_metadata_only_removal_work_over_HTTP()
     {
         // Exercise MVC's actual form binding, including the no-files request when removing the last item.

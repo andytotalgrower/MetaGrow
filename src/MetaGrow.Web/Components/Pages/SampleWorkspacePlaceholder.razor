@@ -47,6 +47,12 @@
                 @* Match the report/finder icons and retain accessible names alongside native tooltips. *@
                 <DxButton IconCssClass="oi oi-arrow-left" aria-label="Back to Sample surveys" title="Back to Sample surveys" RenderStyle="ButtonRenderStyle.Secondary" Click="BackToSurveys" />
                 <DxButton IconCssClass="oi oi-spreadsheet" aria-label="View imported results" title="View imported results" RenderStyle="ButtonRenderStyle.Secondary" Click="ViewLabData" />
+                @* Match the finder: operators can launch a soil report once laboratory data is linked. *@
+                @if (CanUseSoilReport && HasImportedResults && !_labResultsLoading)
+                {
+                    <DxButton IconCssClass="oi oi-document" aria-label="View soil and tissue report" title="View soil and tissue report"
+                              RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_busy)" Click="@(() => _launcher!.OpenAsync(SurveyId))" />
+                }
                 @if (CanImportResults)
                 {
                     <DxButton IconCssClass="oi oi-data-transfer-upload" aria-label="@ImportResultsButtonText" title="@ImportResultsButtonText" RenderStyle="ButtonRenderStyle.Secondary" Click="ImportResults" />
@@ -65,7 +71,8 @@
 
         @if (_canEditOperations)
         {
-            <SoilTemplatePicker @key="SurveyId" SurveyId="SurveyId" />
+            <SoilTemplatePicker @key="(SurveyId, _documentRevision)" SurveyId="SurveyId" />
+            <SoilReportLauncher @key="SurveyId" @ref="_launcher" />
         }
         <section class="workflow-section" aria-labelledby="workflow-heading">
             <div class="section-heading">
@@ -335,6 +342,17 @@
                     </div>
                 }
             </section>
+
+            @if (CanUseSoilReport)
+            {
+                <section class="editor-card full-width" aria-labelledby="survey-documents-heading">
+                    <div class="section-heading">
+                        <span class="editor-kicker">Soil and tissue report</span>
+                        <h2 id="survey-documents-heading">Supporting documents</h2>
+                    </div>
+                    <SampleSurveyDocuments @key="SurveyId" SurveyId="SurveyId" RevisionSaved="DocumentsSaved" />
+                </section>
+            }
 
             <section class="editor-card full-width" aria-labelledby="invoice-heading">
                 <div class="section-heading">
@@ -626,6 +644,14 @@
     private bool CanEditKeyFindings => _canEditOperations && !KeyFindingsLocked;
     private string KeyFindingEditorTitle => _keyFindingDraftId.HasValue ? "Edit key finding" : "Add key finding";
     private bool HasImportedResults => _importedLabResults.Count > 0;
+    private SoilReportLauncher? _launcher;
+    private Guid _documentRevision;
+    // Use the survey's laboratory test mapping, not the lab-specific test ID on its own.
+    private bool CanUseSoilReport => _canEditOperations && _editor is not null &&
+        _editor.Samples.Any(item => _editor.LabTestTypes.Any(test => test.LabTestTypeId == item.TestTypeId &&
+            test.TestTypeId == SampleLaboratoryResultType.Soil));
+    // A revision save advances the version also used by the inline template picker.
+    private void DocumentsSaved(Guid revision) => _documentRevision = revision;
     private bool CanImportResults => _editor?.Samples.Any(item => item.LabId != 6 && item.LabStatusId < 100 &&
         SampleLaboratoryResultType.IsImportSupported(_editor.LabTestTypes.FirstOrDefault(test => test.LabTestTypeId == item.TestTypeId)?.TestTypeId ?? 0)) == true;
     private string ImportResultsButtonText => HasImportedResults ? "Import more results" : "Import results";

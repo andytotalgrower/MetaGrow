@@ -71,6 +71,13 @@ public sealed class SoilReportApiClient(IHttpClientFactory _clients, Authenticat
     public Task<SoilReportWorkspace> SaveAttachments(int surveyId, MultipartFormDataContent body) =>
         Send<SoilReportWorkspace>(HttpMethod.Post, $"{surveyId}/attachments", body);
 
+    // Before the first calculation the server returns only the pending document list.
+    public Task<SurveyReportDocuments> SurveyDocuments(int surveyId) =>
+        Send<SurveyReportDocuments>(HttpMethod.Get, $"{surveyId}/attachments");
+
+    public Task<SurveyReportDocuments> SavePendingDocuments(int surveyId, MultipartFormDataContent body) =>
+        Send<SurveyReportDocuments>(HttpMethod.Post, $"{surveyId}/attachments", body);
+
     private async Task<T> Send<T>(HttpMethod method, string path, object? body = null, CancellationToken cancellationToken = default)
     {
         var token = await _tokens.GetAccessTokenAsync((await _authentication.GetAuthenticationStateAsync()).User)

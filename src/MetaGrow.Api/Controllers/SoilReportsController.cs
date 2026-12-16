@@ -109,6 +109,10 @@ public sealed class SoilReportsController(SoilReportService _reports, Applicatio
         return Ok(document);
     }
 
+    // Staff on the sample editor can read the document list without running a calculation.
+    [HttpGet("{surveyId:int:min(1)}/attachments")]
+    public Task<IActionResult> SurveyDocuments(int surveyId) => Run(async () => await _reports.SurveyDocuments(surveyId));
+
     // The multipart manifest carries only ordering, visibility and references to the loaded revision.
     [HttpPost("{surveyId:int:min(1)}/attachments")]
     [RequestSizeLimit(28 * 1024 * 1024)]
@@ -118,7 +122,9 @@ public sealed class SoilReportsController(SoilReportService _reports, Applicatio
             ReportAttachmentChange? change;
             try { change = JsonSerializer.Deserialize<ReportAttachmentChange>(manifest, JsonSerializerOptions.Web); }
             catch (JsonException) { throw new ArgumentException("Invalid document list."); }
-            return await _reports.SaveAttachments(surveyId, change ?? throw new ArgumentException("Missing document list."), files, Actor);
+            if (change is null) throw new ArgumentException("Missing document list.");
+            if (change.RevisionId == Guid.Empty) return await _reports.SavePendingDocuments(surveyId, change, files, Actor);
+            return await _reports.SaveAttachments(surveyId, change, files, Actor);
         });
 
     // Staff can also download the original files from a saved historical revision.
@@ -126,6 +132,13 @@ public sealed class SoilReportsController(SoilReportService _reports, Applicatio
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> DownloadAttachments(int surveyId, Guid id, Guid? fileId)
     {
+        // The empty revision identifies the staff-only pending list, never a shared link.
+        if (id == Guid.Empty)
+        {
+            var pending = await _reports.SurveyDocuments(surveyId);
+            if (pending.RevisionId != Guid.Empty) return NotFound();
+            return await new ReportAttachmentStore(_database).DownloadAsync(pending.Items, fileId, $"Survey-{surveyId}.zip");
+        }
         var revision = await _database.SoilReportRevisions.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id && row.SurveyId == surveyId);
         if (revision is null) return NotFound();
         var document = JsonSerializer.Deserialize<SoilReportDocument>(revision.DocumentJson)!;

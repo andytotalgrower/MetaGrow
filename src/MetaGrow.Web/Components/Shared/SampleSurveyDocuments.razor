@@ -1,0 +1,98 @@
+@using MetaGrow.Shared.Models
+@using MetaGrow.Web.Services
+@inject SoilReportApiClient _reports
+@inject IToastNotificationService _toasts
+
+@* Keep the drop target mounted while the input streams the user's files into the review popup. *@
+<div class="survey-documents">
+    @if (_busy) { <AppLoadingPanel Text="Loading supporting documents…" /> }
+    @if (_error is not null)
+    {
+        <div class="document-tools" role="alert">
+            <span>@_error</span>
+            <DxButton Text="Try again" Click="@(() => Load())" Enabled="@(!_busy)" />
+        </div>
+    }
+    @if (_documents is not null)
+    {
+        <div class="document-tools">
+            <span>@(_documents.RevisionId == Guid.Empty
+                ? "Saved documents will appear on the first report when it is created."
+                : "These are the same documents shown on the saved report.")</span>
+            @if (_documents.Items.Count > 0)
+            {
+                <DxButton Text="Manage documents" IconCssClass="oi oi-paperclip" Enabled="@(!_busy)"
+                          RenderStyle="ButtonRenderStyle.Secondary" Click="@(() => Load(edit: true))" />
+            }
+        </div>
+        <div class="document-drop" id="survey-document-drop">
+            <span class="oi oi-cloud-upload" aria-hidden="true"></span>
+            <strong>Drag and drop documents here</strong>
+            <span>PDF, Word (.docx) or Excel (.xlsx) · 20 MB per file</span>
+            <DxButton Id="surveyDocumentSelect" Text="Choose files" Enabled="@(!_busy)" />
+        </div>
+        <DxFileInput @ref="_input" ExternalDropZoneCssSelector="#survey-document-drop"
+                     ExternalSelectButtonCssSelector="button#surveyDocumentSelect" ExternalDropZoneDragOverCssClass="dragging"
+                     AllowMultiFileUpload="true" UploadMode="UploadMode.Instant" AcceptedFileTypes="@_extensions"
+                     MaxFileSize="@ReportAttachment._maxFileBytes" MaxFileCount="@ReportAttachment._maxFiles"
+                     FilesUploading="Dropped" />
+        @if (_documents.Items.Count > 0)
+        {
+            <ReportAttachmentList Items="_documents.Items" StaffPath="@($"/downloads/soil/{SurveyId}/{_documents.RevisionId}")"
+                                  ArchiveName="@($"Survey-{SurveyId}-documents.zip")" />
+        }
+    }
+</div>
+<ReportAttachmentEditor @ref="_editor" SaveAsync="Save" ToastProvider="@_provider"
+                        RequiresReview="@(_documents?.Status is "Approved" or "Awaiting QA")" />
+
+@code {
+    [Parameter] public int SurveyId { get; set; }
+    [Parameter] public EventCallback<Guid> RevisionSaved { get; set; }
+    private const string _provider = "SampleSurveyEditorMessages";
+    private static readonly List<string> _extensions = [.. ReportAttachment._extensions];
+    private SurveyReportDocuments? _documents;
+    private ReportAttachmentEditor? _editor;
+    private DxFileInput? _input;
+    private string? _error;
+    private bool _busy;
+
+    protected override Task OnInitializedAsync() => Load();
+
+    private async Task Dropped(FilesUploadingEventArgs args)
+    {
+        try { await Load(edit: true, files: args); }
+        finally { _input?.RemoveAllFiles(); }
+    }
+
+    private async Task Load(bool edit = false, FilesUploadingEventArgs? files = null)
+    {
+        // Template changes and edits in another tab can advance the revision while the survey stays open.
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            _documents = await _reports.SurveyDocuments(SurveyId);
+            if (files is not null) await _editor!.OpenWithFiles(_documents, files);
+            else if (edit) _editor!.Open(_documents.Items, _documents.RevisionId, _documents.Version);
+        }
+        catch (Exception) { _error = "Supporting documents could not be loaded. Please retry."; }
+        finally { _busy = false; }
+    }
+
+    private async Task Save(MultipartFormDataContent body)
+    {
+        // Saving attachments must not submit the separate survey form or refresh lab recommendations.
+        if (_documents!.RevisionId == Guid.Empty)
+            _documents = await _reports.SavePendingDocuments(SurveyId, body);
+        else
+        {
+            var saved = await _reports.SaveAttachments(SurveyId, body);
+            var report = saved.Document!;
+            _documents = new(report.Id, saved.Settings.Version, report.Status, report.Attachments);
+            await RevisionSaved.InvokeAsync(report.Id);
+        }
+        _toasts.ShowToast(new ToastOptions { ProviderName = _provider, Title = "Supporting documents saved", RenderStyle = ToastRenderStyle.Success });
+    }
+}

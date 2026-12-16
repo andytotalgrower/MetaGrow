@@ -120,6 +120,35 @@ namespace MetaGrow.Api.Data.Migrations
                     b.ToTable("PageAccessLogs");
                 });
 
+            modelBuilder.Entity("MetaGrow.Api.Data.PendingSoilReportAttachments", b =>
+                {
+                    b.Property<int>("SurveyId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AttachmentsJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("UpdatedById")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("SurveyId");
+
+                    b.ToTable("PendingSoilReportAttachments");
+                });
+
             modelBuilder.Entity("MetaGrow.Api.Data.PropertyDeletionRequest", b =>
                 {
                     b.Property<Guid>("Id")

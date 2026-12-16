@@ -139,9 +139,25 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
         }
         var previousStatus = state.Status;
         state.Status = "Editing";
-        var revision = await AddRevision(state, source, document, actor);
+        // Protect the first revision's handoff even when no pending row exists yet. Complete network
+        // reads first so the transaction covers only local MetaGrow data.
+        if (previous is null && _photos is not null) await _photos.PopulateAsync(document, source);
+        await using var handoff = previous is null
+            ? await _database.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable) : null;
+        var pending = previous is null
+            ? await _database.PendingSoilReportAttachments.SingleOrDefaultAsync(row => row.SurveyId == surveyId) : null;
+        if (pending is not null)
+        {
+            document.Attachments = Deserialize<List<ReportAttachment>>(pending.AttachmentsJson);
+            _database.PendingSoilReportAttachments.Remove(pending);
+        }
+        var revision = await AddRevision(state, source, document, actor, photosChecked: previous is null);
+        if (pending is not null && document.Attachments.Count > 0)
+            AddAudit(state, new(pending.UpdatedById, pending.UpdatedBy, false), "edit",
+                $"Included {document.Attachments.Count} supporting documents saved on the sample survey.");
         AddAudit(state, actor, "calculate", previous is null ? "Initial calculation on opening the report." : "Inputs or report definitions changed; calculated a new revision.", previousStatus);
         await _database.SaveChangesAsync();
+        if (handoff is not null) await handoff.CommitAsync();
         _logger.LogInformation("Soil report {SurveyId} revision {RevisionId} calculated using {Engine}; input hash {InputHash}", surveyId, revision.Id, document.EngineVersion, document.InputHash);
         return await Workspace(state, revision, actor);
     }
@@ -330,10 +346,10 @@ public sealed partial class SoilReportService(ApplicationDbContext _database, IT
     private async Task<SoilReportRevision?> Current(SoilReportState state) => state.CurrentRevisionId.HasValue
         ? await _database.SoilReportRevisions.AsNoTracking().SingleAsync(item => item.Id == state.CurrentRevisionId) : null;
 
-    private async Task<SoilReportRevision> AddRevision(SoilReportState state, SoilReportSource source, SoilReportDocument document, SoilReportActor actor)
+    private async Task<SoilReportRevision> AddRevision(SoilReportState state, SoilReportSource source, SoilReportDocument document, SoilReportActor actor, bool photosChecked = false)
     {
         // Capture captions only on a normal revision save. Photo changes never trigger recalculation.
-        if (_photos is not null) await _photos.PopulateAsync(document, source);
+        if (!photosChecked && _photos is not null) await _photos.PopulateAsync(document, source);
         document.Id = Guid.NewGuid(); document.Revision = ++state.RevisionNumber; document.Status = "Editing";
         var revision = new SoilReportRevision { Id = document.Id, SurveyId = state.SurveyId, Number = document.Revision,
             InputHash = document.InputHash, SourceJson = JsonSerializer.Serialize(source), DocumentJson = JsonSerializer.Serialize(document),

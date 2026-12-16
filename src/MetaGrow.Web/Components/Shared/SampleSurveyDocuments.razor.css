@@ -1,0 +1,8 @@
+/* Use a full-width target so files can be dropped anywhere inside the dashed outline. */
+.survey-documents { margin-top:.8rem; min-width:0; }
+.document-tools { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem; }
+.document-drop { display:grid; justify-items:center; gap:.45rem; margin:.9rem 0; text-align:center; padding:1.25rem;
+    border:2px dashed var(--mg-border, #adbcc0); border-radius:.55rem; background:var(--dxds-color-surface-neutral-subdued-rest, #f5f7f9); }
+.document-drop > span { color:var(--mg-muted); font-size:.86rem; }
+.document-drop > .oi { font-size:1.5rem; }
+.document-drop.dragging { border-color:var(--mg-success-text); background:var(--mg-success-surface); }

@@ -76,6 +76,14 @@
         StateHasChanged();
     }
 
+    // The survey's external drop zone hands files to the same review dialog as the report toolbar.
+    public async Task OpenWithFiles(SurveyReportDocuments documents, FilesUploadingEventArgs files)
+    {
+        Open(documents.Items, documents.RevisionId, documents.Version);
+        await Upload(files);
+        StateHasChanged();
+    }
+
     private void VisibilityChanged(bool visible)
     {
         if (_busy) return;
