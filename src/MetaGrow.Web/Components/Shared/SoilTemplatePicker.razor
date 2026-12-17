@@ -6,15 +6,22 @@
 @inject NavigationManager _navigation
 
 <DxToastProvider Name="@_provider" MaxToastCount="2" HorizontalAlignment="HorizontalAlignment.Right" StickToViewport="true" />
-<section class="soil-template-picker">
-    @if (ShowHeading) { <h3>Report templates</h3> }
-    <p>Use one calculation template for every soil block in this survey. Each block’s survey crop controls crop-specific notes. Select tissue targets separately for each crop; template names do not need to match.</p>
+<section class="@(Compact ? "compact-template" : "soil-template-picker")">
+    @if (!Compact && ShowHeading) { <h3>Report templates</h3> }
+    @if (!Compact) { <p>Use one calculation template for every soil block in this survey. Each block’s survey crop controls crop-specific notes. Select tissue targets separately for each crop; template names do not need to match.</p> }
     @if (_busy) { <AppLoadingPanel Text="Loading or saving report settings…" /> }
     @if (_error.Length > 0) { <p role="alert">@_error</p><DxButton Text="Retry" Click="Load" Enabled="@(!_busy)" /> }
     @if (_choices is not null)
     {
+        @if (Compact)
+        {
+            <label for="@_provider">Report template</label>
+            @TemplateChoice
+        }
+        else
+        {
         <DxFormLayout>
-            <DxFormLayoutItem Caption="Soil template" ColSpanMd="12"><DxComboBox Data="_choices.Templates" Value="TemplateId" ValueChanged="ChangeTemplate" TData="SoilTemplateSummary" TValue="int" TextFieldName="TemplateName" ValueFieldName="TemplateId" NullText="Choose a soil template" SearchMode="ListSearchMode.AutoSearch" SearchFilterCondition="ListSearchFilterCondition.Contains" Enabled="@(!Disabled && !_busy)" /></DxFormLayoutItem>
+            <DxFormLayoutItem Caption="Soil template" ColSpanMd="12">@TemplateChoice</DxFormLayoutItem>
             @foreach (var crop in _settings.TissueCrops)
             {
                 <DxFormLayoutItem Caption="@($"Tissue template — {crop.CropName}")" ColSpanMd="12">
@@ -25,6 +32,7 @@
                 </DxFormLayoutItem>
             }
         </DxFormLayout>
+        }
         @if (SurveyId > 0)
         {
             <small>Settings save automatically in MetaGrow. Soil and tissue template names do not need to match.</small>
@@ -34,6 +42,9 @@
 </section>
 
 @code {
+    // Generation needs just the template field alongside the other destination choices.
+    [Parameter] public bool Compact { get; set; }
+    private RenderFragment TemplateChoice => @<DxComboBox Id="@_provider" Data="_choices!.Templates" Value="TemplateId" ValueChanged="ChangeTemplate" TData="SoilTemplateSummary" TValue="int" TextFieldName="TemplateName" ValueFieldName="TemplateId" NullText="Choose a soil template" SearchMode="ListSearchMode.AutoSearch" SearchFilterCondition="ListSearchFilterCondition.Contains" Enabled="@(!Disabled && !_busy)" />;
     [Parameter] public int SurveyId { get; set; }
     [Parameter] public int TemplateId { get; set; }
     [Parameter] public EventCallback<int> TemplateIdChanged { get; set; }

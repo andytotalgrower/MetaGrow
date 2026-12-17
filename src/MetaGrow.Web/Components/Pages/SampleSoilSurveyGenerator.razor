@@ -1,9 +1,11 @@
 @page "/surveys/samples/generate-from-csv"
 @using ApiModels
 @using ApiModels.MetaGrow
+@using MetaGrow.Web.Models
 @using MetaGrow.Web.Services
 @using Metagen.Shared.Services
 @attribute [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist)]
+@inject IJSRuntime JS
 @inject ITgsApiService TgsApi
 @inject ApiTokenService ApiTokens
 @inject AccountApiClient AccountApi
@@ -26,7 +28,7 @@
                     Description="@($"Create the surveys, collected samples and linked {ResultTypeName} results from returned laboratory files. Each file is imported independently.")">
         <div class="hero-safety">
             <span>Preview first</span>
-            <strong>Then move on to final generation</strong>
+            <strong>Import all reviewed files together</strong>
         </div>
     </WorkAreaHeader>
 
@@ -80,12 +82,11 @@
                                 AllowUserInput="false" ClearButtonDisplayMode="DataEditorClearButtonDisplayMode.Never"
                                 Enabled="@(!_uploading && !_committing && _files.Count == 0)" />
                 </div>
+                @if (_resultTypeId == SampleLaboratoryResultType.Soil)
+                {
+                    <SoilTemplatePicker Compact="true" @bind-TemplateId="_soilTemplateId" Disabled="@(Busy || _files.Count > 0)" />
+                }
             </div>
-
-            @if (_resultTypeId == SampleLaboratoryResultType.Soil)
-            {
-                <SoilTemplatePicker @bind-TemplateId="_soilTemplateId" Disabled="@(Busy || _files.Count > 0)" />
-            }
             <div id="generation-csv-drop-zone" class="csv-drop-zone @(_uploading ? "busy" : string.Empty) @(!CanUpload ? "disabled" : string.Empty)">
                 <span class="drop-icon" aria-hidden="true">⇧</span>
                 <strong>Drag and drop returned @ResultTypeName CSV files here</strong>
@@ -110,7 +111,7 @@
 
         @if (_files.Count > 0)
         {
-            <section class="queue-card" aria-labelledby="file-queue-heading">
+            <section @ref="_queueElement" tabindex="-1" class="queue-card" aria-labelledby="file-queue-heading">
                 <div class="section-heading split">
                     <div><h2 id="file-queue-heading">Results to import</h2><p>Review each file. Files are never merged; successful imports remain saved if another file fails.</p></div>
                     <DxButton Text="Clear queue" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!Busy && _pendingSoilSettings.Count == 0 && !_files.Any(file => file.OutcomeUnknown))" Click="ResetAll" />
@@ -119,7 +120,7 @@
                     @foreach (var file in _files)
                     {
                         <article @key="file.Id" class="queue-file @(ReferenceEquals(file, _active) ? "selected" : string.Empty)">
-                            <button type="button" class="file-review-button" disabled="@Busy" @onclick="@(() => _active = file)" aria-pressed="@ReferenceEquals(file, _active)">
+                            <button type="button" class="file-review-button" disabled="@Busy" @onclick="@(() => SelectFile(file))" aria-pressed="@ReferenceEquals(file, _active)">
                                 <strong>@file.FileName</strong>
                                 <span>@file.Status</span>
                                 @if (file.Preview is not null)
@@ -169,11 +170,6 @@
                 {
                     <div class="review-message danger" role="alert"><strong>Server checks</strong><ul>@foreach (var error in _batchErrors) { <li>@error</li> }</ul></div>
                 }
-                <div class="commit-bar">
-                    <div><strong>@PendingFiles.Count files · @PendingSurveyCount surveys · @PendingResultCount results remaining</strong>
-                        <span>@_files.Count(file => file.Receipt is not null) files imported. Each file succeeds or rolls back independently.</span></div>
-                    <DxButton Text="@(_committing ? "Importing…" : "Create Survey & Import Data")" RenderStyle="ButtonRenderStyle.Primary" Enabled="@CanCommit" Click="OpenConfirmation" />
-                </div>
             </section>
         }
 
@@ -201,7 +197,7 @@
 
         @if (_preview is not null && _receipt is null)
         {
-            <section @key="_active.Id" class="preview-card" aria-labelledby="generation-preview-heading">
+            <section @key="_active.Id" @ref="_reviewElement" tabindex="-1" class="preview-card" aria-labelledby="generation-preview-heading">
                 <div class="section-heading split">
                     <div>
                         <span class="step-number">2</span>
@@ -290,25 +286,60 @@
                 {
                     <div class="review-message danger" role="alert">Duplicate blocks found. Select a different property block for each result row.</div>
                 }
-                <div class="mapping-heading"><h3>Block and test reconciliation</h3><p>Select one distinct property block per result row. Saved lab block mappings are preselected; other blocks require your selection.</p></div>
+                <div class="mapping-heading">
+                    <div>
+                        <h3>Blocks and tests</h3>
+                        <p>Unmatched rows will create Multi-crop blocks. Clear Create block to select an existing block.</p>
+                    </div>
+                    @if (_mappingRows.Any(row => row.CreateBlock))
+                    {
+                        <div class="field">
+                            <label for="generation-bulk-crop">Crop for all new blocks in this file</label>
+                            <DxComboBox Id="generation-bulk-crop" Data="@_crops" @bind-Value="_active.CommonCrop"
+                                        TextFieldName="@nameof(CropType.CropTypeName)" ValueFieldName="@nameof(CropType.CropTypeId)"
+                                        NullText="Select a crop" SearchMode="ListSearchMode.AutoSearch" Enabled="@(!Busy && !_active.OutcomeUnknown)" />
+                        </div>
+                    }
+                </div>
                 <div class="mapping-list">
                     @foreach (var mapping in _mappingRows)
                     {
-                        <div class="mapping-row">
+                        <div class="mapping-row" @key="mapping">
                             <div class="raw-block">
                                 <span>Block name in file</span>
                                 <strong>@(string.IsNullOrWhiteSpace(mapping.RawBlockName) ? "(blank)" : mapping.RawBlockName)</strong>
                                 <small>@mapping.RowLabel</small>
+                                @* Keep the toggle with the source row so all destination fields share a baseline. *@
+                                <DxCheckBox @bind-Checked="mapping.CreateBlock" Enabled="@(!Busy && !_active.OutcomeUnknown)">Create block</DxCheckBox>
                             </div>
                             <span class="mapping-arrow" aria-hidden="true">→</span>
                             <div class="mapping-choice">
-                                <label for="@mapping.BlockControlId">Block</label>
-                                <DxComboBox Id="@mapping.BlockControlId" Data="@AvailableBlockChoices" @bind-Value="mapping.BlockKey"
-                                            TextFieldName="@nameof(BlockChoice.Label)" ValueFieldName="@nameof(BlockChoice.Key)"
-                                            NullText="Select a block" SearchMode="ListSearchMode.AutoSearch"
-                                            SearchFilterCondition="ListSearchFilterCondition.Contains" AllowUserInput="false"
-                                            Enabled="@(!Busy && !_active.OutcomeUnknown)" />
-                                @if (mapping.BlockWasSuggested && !string.IsNullOrWhiteSpace(mapping.BlockKey)) { <small class="suggestion">Suggested — please check</small> }
+                                @if (mapping.NewBlock is { } draft)
+                                {
+                                    <div class="draft-fields">
+                                        <div class="field">
+                                            <label for="@mapping.BlockControlId">New block name</label>
+                                            <DxTextBox Id="@mapping.BlockControlId" @bind-Text="draft.Name" Enabled="@(!Busy && !_active.OutcomeUnknown)" />
+                                        </div>
+                                        <div class="field">
+                                            <label for="@(mapping.BlockControlId + "-crop")">Crop</label>
+                                            <DxComboBox Id="@(mapping.BlockControlId + "-crop")" Data="@_crops" @bind-Value="draft.CropTypeId"
+                                                        TextFieldName="@nameof(CropType.CropTypeName)" ValueFieldName="@nameof(CropType.CropTypeId)"
+                                                        NullText="Select a crop" SearchMode="ListSearchMode.AutoSearch" Enabled="@(!Busy && !_active.OutcomeUnknown)" />
+                                        </div>
+                                    </div>
+                                    @if (!mapping.Ready) { <small class="row-warning">Enter a name (1–50 characters) and select a crop.</small> }
+                                }
+                                else
+                                {
+                                    <label for="@mapping.BlockControlId">Block</label>
+                                    <DxComboBox Id="@mapping.BlockControlId" Data="@AvailableBlockChoices" @bind-Value="mapping.BlockKey"
+                                                TextFieldName="@nameof(BlockChoice.Label)" ValueFieldName="@nameof(BlockChoice.Key)"
+                                                NullText="Select a block" SearchMode="ListSearchMode.AutoSearch"
+                                                SearchFilterCondition="ListSearchFilterCondition.Contains" AllowUserInput="false"
+                                                Enabled="@(!Busy && !_active.OutcomeUnknown)" />
+                                    @if (mapping.BlockKey == mapping.SuggestedKey && !string.IsNullOrWhiteSpace(mapping.BlockKey)) { <small class="suggestion">Suggested — please check</small> }
+                                }
                             </div>
                             <div class="mapping-choice test-choice">
                                 <label for="@mapping.TestControlId">Test type</label>
@@ -344,43 +375,22 @@
                     </DxGrid>
                 </div>
 
-                <p class="file-review-hint">@CommitReadinessText · Use “Create Survey &amp; Import Data” above after reviewing the queue.</p>
+                <p class="file-review-hint">@CommitReadinessText</p>
             </section>
+        }
+        @if (PendingFiles.Count > 0)
+        {
+            <div class="commit-bar">
+                <div>
+                    <strong>@PendingFiles.Count files · @PendingSurveyCount surveys · @PendingResultCount results · @PendingBlockCount new blocks</strong>
+                    <span>Each file is saved separately. Successful imports remain saved if another file fails.</span>
+                </div>
+                @if (_committing) { <AppLoadingPanel Text="Importing files…" /> }
+                <DxButton Text="Create surveys and import results" RenderStyle="ButtonRenderStyle.Primary" Enabled="@CanCommit" Click="CommitAsync" />
+            </div>
         }
     }
 </div>
-
-<DxPopup @bind-Visible="_confirmVisible" ShowFooter="true" HeaderText="Confirm survey creation and data import"
-         AllowDrag="true" ShowCloseButton="@(!_committing)" CloseOnEscape="@(!_committing)"
-         Width="min(650px, 94vw)" CloseOnOutsideClick="@(!_committing)">
-    <BodyContentTemplate>
-        <div class="confirm-content">
-            <p>Create <strong>@PendingSurveyCount surveys</strong> and import <strong>@PendingResultCount @ResultTypeName results</strong> from <strong>@PendingFiles.Count files</strong>?</p>
-            <p>Farm: <strong>@_properties.FirstOrDefault(property => property.PropertyId == _propertyId)?.PropertyName</strong>.
-                Agronomist: <strong>@_agronomists.FirstOrDefault(staff => staff.StaffId == _agronomistId)?.StaffName</strong>.</p>
-            <p>Files are processed one at a time. A failed file rolls back completely; successful files remain imported. Retry only the remaining files.</p>
-            @if (PendingFiles.Any(file => file.Preview!.SurveyGroups.Any(group => group.ExistingSurveyIds.Count > 0)))
-            {
-                <p>Some dates already have surveys. Separate surveys will be created; existing surveys will not be changed.</p>
-            }
-        </div>
-    </BodyContentTemplate>
-    <FooterContentTemplate Context="footerContext">
-        <div class="popup-actions">
-            <DxButton Text="Cancel" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!_committing)" Click="CloseConfirmation" />
-            <DxButton RenderStyle="ButtonRenderStyle.Primary" Enabled="@(!_committing)" Click="CommitAsync">
-                @if (_committing)
-                {
-                    <AppLoadingPanel Text="Importing…" />
-                }
-                else
-                {
-                    <span>Create Survey &amp; Import Data</span>
-                }
-            </DxButton>
-        </div>
-    </FooterContentTemplate>
-</DxPopup>
 
 @code {
     private ConfirmDialog _confirmation = default!;
@@ -396,6 +406,7 @@
     private List<Property> _properties = [];
     private List<Staff> _agronomists = [];
     private List<BlockChoice> _blockChoices = [];
+    private List<CropType> _crops = [];
     private readonly List<SampleGenerationQueueEntry> _files = [];
     private SampleGenerationQueueEntry _active = new();
     private List<string> _batchErrors = [];
@@ -415,7 +426,12 @@
     private bool _loading = true;
     private bool _uploading;
     private bool _committing;
-    private bool _confirmVisible;
+    private ElementReference _reviewElement;
+    private ElementReference _queueElement;
+    private bool _showReview;
+    private bool _showQueue;
+    private int PendingBlockCount => PendingFiles.SelectMany(file => file.Mappings)
+        .Where(row => row.CreateBlock).Select(row => row.NewBlock!.Name?.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count();
     private string? _loadError;
     private bool Busy => _loading || _uploading || _committing || _savingSoilSettings;
     private string ResultTypeName => SampleLaboratoryResultType.Name(_resultTypeId);
@@ -443,6 +459,8 @@
             await Task.WhenAll(propertiesTask, staffTask);
             _properties = (await propertiesTask ?? []).Where(item => item.IsActive).OrderBy(item => item.PropertyName).ToList();
             _agronomists = (await staffTask ?? []).OrderBy(item => item.StaffName).ToList();
+            // Use the same crop catalogue as Farms for both bulk and individual choices.
+            _crops = (await TgsApi.GetCrops() ?? []).OrderBy(crop => crop.CropTypeName).ToList();
             await SelectCurrentAgronomistAsync();
         }
         catch (Exception exception)
@@ -483,19 +501,18 @@
     {
         ClearQueue();
         _blockChoices = [];
+        await LoadBlockChoicesAsync();
+    }
+
+    private async Task LoadBlockChoicesAsync()
+    {
         if (_propertyId <= 0) return;
         try
         {
-            var bananaTask = TgsApi.GetBananaBlocksForProperty(_propertyId);
-            var multiCropTask = TgsApi.GetMultiCropBlocksForProperty(_propertyId);
-            await Task.WhenAll(bananaTask, multiCropTask);
-            var blocks = (await bananaTask ?? []).Concat(await multiCropTask ?? [])
-                .GroupBy(block => $"{NormalizeBlockType(block.BlockType)}:{block.BlockId}", StringComparer.OrdinalIgnoreCase)
-                .Select(group => group.First());
-            _blockChoices = blocks.Select(block => new BlockChoice(
-                    $"{NormalizeBlockType(block.BlockType)}:{block.BlockId}",
-                    $"{(NormalizeBlockType(block.BlockType) == "banana" ? "Banana" : "Multi-crop")} · {block.BlockName}{(block.IsActive ? string.Empty : " · inactive")}",
-                    block))
+            // Match the generator API's multi-crop-only destination list.
+            var blocks = await TgsApi.GetMultiCropBlocksForProperty(_propertyId);
+            _blockChoices = (blocks ?? []).Select(block => new BlockChoice(
+                    $"mcs:{block.BlockId}", $"{block.BlockName}{(block.IsActive ? string.Empty : " · inactive")}", block))
                 .OrderBy(choice => choice.Label).ToList();
         }
         catch (Exception exception)
@@ -514,6 +531,26 @@
         return !string.IsNullOrWhiteSpace(token) ? token : throw new InvalidOperationException("Sign in again before importing files.");
     }
 
+    private void SelectFile(SampleGenerationQueueEntry file)
+    {
+        _active = file;
+        _showReview = file.Preview is not null && file.Receipt is null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Wait for the keyed preview to exist. Edits during review must not move focus.
+        if (!_showReview && !_showQueue) return;
+        var target = _showQueue ? _queueElement : _reviewElement;
+        _showQueue = _showReview = false;
+        try
+        {
+            await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./scripts/sample-import-guide.js");
+            await module.InvokeVoidAsync("reveal", target, false);
+        }
+        catch (JSDisconnectedException) { /* The user left the page before the scroll completed. */ }
+    }
+
     private async Task PreviewFilesAsync(FilesUploadingEventArgs args)
     {
         if (!CanUpload || args.Files.Count == 0) return;
@@ -528,11 +565,12 @@
         try
         {
             var token = await AccessTokenAsync();
+            var firstAdded = _files.Count;
             foreach (var file in args.Files)
             {
                 var entry = new SampleGenerationQueueEntry { FileName = file.Name, Reading = true };
                 _files.Add(entry);
-                if (_files.Count == 1) _active = entry;
+                if (_files.Count == firstAdded + 1) _active = entry;
                 await InvokeAsync(StateHasChanged);
                 try
                 {
@@ -542,7 +580,7 @@
                     var preview = await TgsApi.PreviewSampleChemistrySurveyGeneration(_propertyId, _agronomistId, _resultTypeId,
                         stream, file.Name, file.Type, token);
                     if (preview is null) throw new InvalidOperationException(TgsApi.ErrorMessage ?? "The CSV could not be previewed.");
-                    entry.ApplyPreview(preview);
+                    entry.ApplyPreview(preview, _crops);
                 }
                 catch (Exception exception) { entry.Error = $"{exception.Message} Remove this entry and upload the file again."; }
                 finally { entry.Reading = false; }
@@ -553,6 +591,8 @@
         finally
         {
             _fileInput?.RemoveAllFiles();
+            _showQueue = _files.Any(file => file.Error is not null) || BatchErrors.Count > 0;
+            _showReview = !_showQueue && _preview is not null;
             _uploading = false;
             await InvokeAsync(StateHasChanged);
         }
@@ -572,7 +612,7 @@
             var preview = await TgsApi.ReviewSampleChemistryGenerationColumns(
                 new SampleImportColumnReviewRequest { PreviewToken = file.Preview.PreviewToken, Columns = columns ?? [] }, token);
             if (preview is null) throw new InvalidOperationException(TgsApi.ErrorMessage ?? "The preview could not be refreshed.");
-            file.ApplyPreview(preview);
+            file.ApplyPreview(preview, _crops);
         }
         catch (Exception exception) { file.Error = exception.Message; }
         finally { file.Reading = false; _uploading = false; }
@@ -586,17 +626,10 @@
         _batchErrors = [];
     }
 
-    private void OpenConfirmation()
-    {
-        if (CanCommit) { _batchErrors = []; _confirmVisible = true; }
-    }
-    private void CloseConfirmation() { if (!_committing) _confirmVisible = false; }
-
     private async Task CommitAsync()
     {
         if (!CanCommit) return;
         _committing = true;
-        _confirmVisible = false;
         _batchErrors = [];
         var pending = PendingFiles;
         try
@@ -634,6 +667,7 @@
                     await RecoverOutcomeAsync(file, token);
                 }
                 finally { file.Importing = false; }
+                if (file.Receipt is not null) await RefreshCreatedBlocksAsync(file);
                 await InvokeAsync(StateHasChanged);
                 // Do not start another write while an interrupted request may still be completing.
                 if (file.OutcomeUnknown) break;
@@ -643,6 +677,7 @@
         finally
         {
             _committing = false;
+            _showQueue = true;
             ShowToast("Import queue", $"{_files.Count(file => file.Receipt is not null)} files imported; {PendingFiles.Count} remaining.",
                 PendingFiles.Count == 0 ? ToastRenderStyle.Success : ToastRenderStyle.Warning);
         }
@@ -669,16 +704,37 @@
             }
             file.OutcomeUnknown = false;
             if (!_pendingSoilSettings.Contains(file.Id))
-                file.Error = status.Imported ? null : $"{file.Error ?? "No completed import was found."} Review this file, then select Create Survey & Import Data to retry.";
+                file.Error = status.Imported ? null : $"{file.Error ?? "No completed import was found."} Review this file, then select Create surveys and import results to retry.";
         }
         catch { file.Error = "The import outcome could not be checked. Check import status before retrying."; }
+    }
+
+    private async Task RefreshCreatedBlocksAsync(SampleGenerationQueueEntry completed)
+    {
+        if (!completed.Mappings.Any(row => row.NewBlock is not null)) return;
+        await LoadBlockChoicesAsync();
+        // Reuse only identical proposals from a confirmed file. Never overwrite individual overrides.
+        foreach (var row in PendingFiles.SelectMany(file => file.Mappings))
+        {
+            if (!completed.Mappings.Any(row.MatchesDraft)) continue;
+            var matches = _blockChoices.Where(choice => choice.MatchBlock.IsActive &&
+                RecordNameMatching.SameName(choice.MatchBlock.BlockName, row.NewBlock!.Name) &&
+                choice.MatchBlock.CropTypeId == row.NewBlock.CropTypeId).ToList();
+            if (matches.Count != 1) continue;
+            row.BlockKey = matches[0].Key;
+            row.NewBlock = null;
+        }
     }
 
     private async Task CheckOutcomeAsync(SampleGenerationQueueEntry file)
     {
         if (Busy || !file.OutcomeUnknown) return;
         _uploading = true;
-        try { await RecoverOutcomeAsync(file, await AccessTokenAsync()); }
+        try
+        {
+            await RecoverOutcomeAsync(file, await AccessTokenAsync());
+            if (file.Receipt is not null) await RefreshCreatedBlocksAsync(file);
+        }
         catch (Exception exception) { file.Error = exception.Message; }
         finally { _uploading = false; }
     }
@@ -714,7 +770,6 @@
         _pendingSoilSettings.Clear();
         _active = new();
         _batchErrors = [];
-        _confirmVisible = false;
     }
 
     private void ResetAll()
@@ -744,7 +799,6 @@
 
     private void BackToSamples() => Navigation.NavigateTo("/surveys/samples");
     private static string SurveyUrl(int surveyId) => $"/surveys/samples/{surveyId}/edit";
-    private static string NormalizeBlockType(string? value) => value?.StartsWith("ban", StringComparison.OrdinalIgnoreCase) == true ? "banana" : "mcs";
     private static string TestTypeLabel(LabTestType test)
     {
         var name = string.IsNullOrWhiteSpace(test.TestName) ? "Unnamed test" : test.TestName.Trim();

@@ -1,6 +1,7 @@
 @page "/surveys/samples/{SurveyId:int}/import"
 @using ApiModels
 @using ApiModels.MetaGrow
+@using MetaGrow.Web.Models
 @using MetaGrow.Web.Services
 @using Metagen.Shared.Services
 @attribute [Authorize(Roles = MetaGrowRoles.Admin + "," + MetaGrowRoles.AgricultureManager + "," + MetaGrowRoles.Agronomist + "," + MetaGrowRoles.Accountant)]
@@ -145,7 +146,11 @@
                 {
                     <div class="review-message danger" role="alert">Duplicate blocks found. Select a different property block for each result row.</div>
                 }
-                <div class="mapping-heading"><h3>Block reconciliation</h3><p>Select one distinct property block per result row. Saved lab block mappings are preselected; other blocks require your selection.</p></div>
+                <div class="mapping-heading"><h3>Block reconciliation</h3><p>Select one distinct property block per result row. Check suggested matches from saved mappings and unique block names.</p></div>
+                @if (_canCreateBlocks)
+                {
+                    <ImportBlockEditor Rows="_mappingRows" Crops="@(_editor?.Crops ?? [])" Disabled="@(_committing || _uploading)" Changed="StateHasChanged" />
+                }
                 <div class="mapping-list">
                     @foreach (var mapping in _mappingRows)
                     {
@@ -153,12 +158,19 @@
                             <div class="raw-block"><span>Lab block · @mapping.RowLabel</span><strong>@(string.IsNullOrWhiteSpace(mapping.RawBlockName) ? "(blank)" : mapping.RawBlockName)</strong><small>@mapping.ResultCount result@(mapping.ResultCount == 1 ? string.Empty : "s")</small></div>
                             <span class="mapping-arrow" aria-hidden="true">→</span>
                             <div class="block-choice">
-                                <label for="@mapping.ControlId">Property block</label>
-                                <DxComboBox Id="@mapping.ControlId" Data="@AvailableBlockChoices" @bind-Value="mapping.BlockKey"
-                                            TextFieldName="@nameof(BlockChoice.Label)" ValueFieldName="@nameof(BlockChoice.Key)"
-                                            NullText="Select a block" AllowUserInput="false" SearchMode="ListSearchMode.AutoSearch"
-                                            SearchFilterCondition="ListSearchFilterCondition.Contains" Enabled="@(!_committing)" />
-                                @if (mapping.WasSuggested && !string.IsNullOrWhiteSpace(mapping.BlockKey)) { <small class="suggestion">Suggested — please check</small> }
+                                @if (mapping.NewBlock is null)
+                                {
+                                    <label for="@mapping.ControlId">Property block</label>
+                                    <DxComboBox Id="@mapping.ControlId" Data="@AvailableBlockChoices" @bind-Value="mapping.BlockKey"
+                                                TextFieldName="@nameof(BlockChoice.Label)" ValueFieldName="@nameof(BlockChoice.Key)"
+                                                NullText="Select a block" AllowUserInput="false" SearchMode="ListSearchMode.AutoSearch"
+                                                SearchFilterCondition="ListSearchFilterCondition.Contains" Enabled="@(!_committing)" />
+                                    @if (mapping.WasSuggested && !string.IsNullOrWhiteSpace(mapping.BlockKey)) { <small class="suggestion">Suggested — please check</small> }
+                                }
+                                @if (_canCreateBlocks)
+                                {
+                                    <ImportBlockEditor @key="mapping" Row="mapping" Crops="@(_editor?.Crops ?? [])" Disabled="@(_committing || _uploading)" Changed="StateHasChanged" />
+                                }
                             </div>
                         </div>
                     }
@@ -208,7 +220,17 @@
         {
             <div class="confirm-content">
                 <p>You are about to import <strong>@_preview.Rows.Count @ResultTypeName results</strong> from <strong>@_preview.FileName</strong> into Sample survey <strong>#@SurveyId · @_preview.PropertyName</strong>.</p>
-                <p>This writes laboratory result and reusable block-mapping records. It does not create or change collected samples.</p>
+                @if (_mappingRows.Any(row => row.NewBlock is not null))
+                {
+                    <p><strong>New blocks will be saved with the results</strong></p>
+                    <ul>
+                        @foreach (var row in _mappingRows.Where(row => row.NewBlock is not null))
+                        {
+                            <li>@(row.NewBlock!.Name) · @(row.NewType == "banana" ? "Banana" : (_editor?.Crops ?? []).FirstOrDefault(crop => crop.CropTypeId == row.NewBlock.CropTypeId)?.CropTypeName)</li>
+                        }
+                    </ul>
+                }
+                <p>This saves the laboratory results and block mappings for future imports.</p>
                 @if (HasUnmatchedRows) { <div class="review-message warning"><strong>@UnmatchedRows unmatched sample reference@(UnmatchedRows == 1 ? string.Empty : "s")</strong><span>The selected fallback @ResultTypeName test will be used.</span></div> }
             </div>
         }
@@ -231,6 +253,7 @@
 
     private DxFileInput? _fileInput;
     private SampleSurveyEditorDto? _editor;
+    private bool _canCreateBlocks;
     private SampleSoilImportPreviewDto? _preview;
     private SampleSoilImportReceiptDto? _receipt;
     private List<BlockChoice> _blockChoices = [];
@@ -266,13 +289,12 @@
     private bool HasUnmatchedRows => UnmatchedRows > 0;
     private bool CanUpload => AvailableResultTypes.Any(option => option.Id == _resultTypeId);
     private IReadOnlyList<BlockChoice> AvailableBlockChoices => _blockChoices;
-    private bool HasDuplicateBlocks => _mappingRows.Where(row => !string.IsNullOrWhiteSpace(row.BlockKey))
-        .GroupBy(row => row.BlockKey.Split(':').Last()).Any(group => group.Count() > 1);
+    private bool HasDuplicateBlocks => ImportBlockRow.HasDuplicates(_mappingRows);
     private IReadOnlyList<LabTestType> FallbackTests => _editor?.LabTestTypes
         .Where(test => _preview is not null && test.LabId == _preview.LabId && test.TestTypeId == _resultTypeId)
         .OrderBy(test => test.TestName).ToList() ?? [];
     private bool CanCommit => _preview?.CanImport == true && !_committing && !_uploading && !HasDuplicateBlocks &&
-        _mappingRows.Count > 0 && _mappingRows.All(row => !string.IsNullOrWhiteSpace(row.BlockKey)) &&
+        _mappingRows.Count > 0 && _mappingRows.All(row => row.Ready) &&
         (!HasUnmatchedRows || FallbackTests.Any(test => test.LabTestTypeId == _fallbackLabTestTypeId));
 
     protected override async Task OnParametersSetAsync()
@@ -281,6 +303,10 @@
         _error = null;
         _preview = null;
         _receipt = null;
+        // Mirror the API restriction while retaining existing-block import for accountants.
+        var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+        _canCreateBlocks = user.IsInRole(MetaGrowRoles.Admin) || user.IsInRole(MetaGrowRoles.AgricultureManager)
+            || user.IsInRole(MetaGrowRoles.Agronomist);
         _editor = await TgsApi.GetSampleSurveyEditor(SurveyId);
         if (_editor is null) _error = TgsApi.ErrorMessage ?? "The Sample survey could not be loaded.";
         else
@@ -423,12 +449,13 @@
             foreach (var row in _mappingRows)
             {
                 var choice = AvailableBlockChoices.FirstOrDefault(item => item.Key == row.BlockKey);
-                if (choice is null) throw new InvalidOperationException("Select a property block for every lab block.");
+                if (choice is null && row.NewBlock is null) throw new InvalidOperationException("Select a property block for every lab block.");
                 mappings.Add(new SampleSoilImportMappingSelectionDto
                 {
                     MappingKey = row.MappingKey,
-                    BlockId = choice.MatchBlock.BlockId,
-                    BlockType = choice.MatchBlock.BlockType ?? string.Empty
+                    NewBlock = row.NewBlock,
+                    BlockId = choice?.MatchBlock.BlockId ?? 0,
+                    BlockType = choice?.MatchBlock.BlockType ?? row.NewType
                 });
             }
             _receipt = await TgsApi.CommitSampleChemistryImport(SurveyId, new SampleSoilImportCommitRequest
@@ -462,14 +489,12 @@
     private static string NormalizeBlockType(string? value) => value?.StartsWith("ban", StringComparison.OrdinalIgnoreCase) == true ? "banana" : "mcs";
 
     private sealed record BlockChoice(string Key, string Label, Block MatchBlock);
-    private sealed class MappingRow
+    private sealed class MappingRow : ImportBlockRow
     {
         public string RowLabel { get; init; } = string.Empty;
         public string ControlId { get; init; } = string.Empty;
         public string MappingKey { get; init; } = string.Empty;
-        public string RawBlockName { get; init; } = string.Empty;
         public int ResultCount { get; init; }
-        public string BlockKey { get; set; } = string.Empty;
         public bool WasSuggested { get; init; }
     }
 }

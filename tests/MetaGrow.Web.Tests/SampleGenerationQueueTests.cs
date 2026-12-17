@@ -145,6 +145,63 @@ public sealed class SampleGenerationQueueTests
         Assert.NotEqual(first.Mappings[0].BlockControlId, second.Mappings[0].BlockControlId);
     }
 
+    [Fact]
+    public void Unmatched_blocks_default_to_multicrop_and_keep_edits_when_switching()
+    {
+        var preview = Preview("PAD.csv", 1, "2341x");
+        preview.Mappings[0].SuggestedBlockId = 0;
+        preview.Rows[0].RawCropName = " SUGARCANE ";
+        var file = new SampleGenerationQueueEntry();
+        file.ApplyPreview(preview, [new() { CropTypeId = 12, CropTypeName = "Sugarcane" }]);
+        var row = Assert.Single(file.Mappings);
+        Assert.True(row.CreateBlock);
+        Assert.True(file.IsReady);
+        Assert.Equal(12, file.CommonCrop);
+        Assert.Equal("mcs", file.ToRequest().Mappings[0].BlockType);
+        Assert.Equal("North", row.NewBlock!.Name);
+        row.NewBlock.Name = "North 1";
+        row.CreateBlock = false;
+        Assert.False(file.IsReady);
+        row.BlockKey = "mcs:4";
+        Assert.Equal(4, file.ToRequest().Mappings[0].BlockId);
+        row.CreateBlock = true;
+        Assert.Equal("North 1", row.NewBlock!.Name);
+        row.CreateBlock = false;
+        Assert.Equal("mcs:4", row.BlockKey);
+    }
+
+    [Theory]
+    [InlineData(" SUGARCANE ", "Sugar", 12)]
+    [InlineData("Sugar", "SUGARCANE", 12)]
+    [InlineData("Sugar Snap Peas", "Sugar", 0)]
+    public void Lab_crop_defaults_flow_through_to_the_import_request(string labCrop, string catalogueCrop, int expected)
+    {
+        var preview = Preview("PAD.csv", 1, "2341x");
+        preview.Mappings[0].SuggestedBlockId = 0;
+        preview.Rows[0].RawCropName = labCrop;
+        var file = new SampleGenerationQueueEntry();
+        file.ApplyPreview(preview, [new() { CropTypeId = 12, CropTypeName = catalogueCrop }]);
+        Assert.Equal(expected, file.CommonCrop);
+        Assert.Equal(expected, file.ToRequest().Mappings[0].NewBlock!.CropTypeId);
+        Assert.Equal(expected > 0, file.IsReady);
+    }
+
+    [Fact]
+    public void Ambiguous_crop_needs_review_and_bulk_changes_leave_saved_blocks_alone()
+    {
+        var preview = Preview("test.csv", 1, "12");
+        preview.Rows[0].RawCropName = "Apple";
+        preview.Mappings[0].SuggestedBlockId = 0;
+        var file = new SampleGenerationQueueEntry();
+        file.ApplyPreview(preview, [new() { CropTypeId = 1, CropTypeName = "Apple" }, new() { CropTypeId = 2, CropTypeName = "APPLE" }]);
+        Assert.False(file.IsReady);
+        file.Mappings.Add(new() { BlockKey = "mcs:8" });
+        file.CommonCrop = 3;
+        Assert.Equal(3, file.Mappings[0].NewBlock!.CropTypeId);
+        Assert.Null(file.Mappings[1].NewBlock);
+        Assert.Equal("mcs:8", file.Mappings[1].BlockKey);
+    }
+
     private static SampleSoilSurveyGenerationPreviewDto Preview(string name, int day, string reference) => new()
     {
         FileName = name, FileHash = name, PreviewToken = name, PropertyId = 1, PropertyName = "Farm", AgronomistId = 1, LabId = 3,

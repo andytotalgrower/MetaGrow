@@ -1,0 +1,80 @@
+@using ApiModels
+@using MetaGrow.Web.Models
+
+@* Bulk defaults are copied into each proposed block. Nothing is written during review. *@
+@if (Row is null && Rows.Any(row => row.Missing))
+{
+    <div class="bulk-blocks">
+        <strong>Create missing blocks</strong>
+        @Settings
+        <DxButton Text="Apply to all missing blocks" RenderStyle="ButtonRenderStyle.Secondary"
+                  Enabled="@(!Disabled && (_type == "banana" || _type == "mcs" && _crop > 0))" Click="Apply" />
+    </div>
+}
+else if (Row?.NewBlock is { } draft)
+{
+    <div class="block-draft">
+        <label>New block name</label>
+        <DxTextBox @bind-Text="draft.Name" @bind-Text:after="Notify" Enabled="@(!Disabled)" />
+        @Settings
+        @if (!Row.Ready) { <small>Enter a name (1–50 characters), select a type and choose a crop for Multi-crop.</small> }
+        <DxButton Text="Use existing block" RenderStyle="ButtonRenderStyle.Secondary" Enabled="@(!Disabled)" Click="Cancel" />
+    </div>
+}
+else if (Row is not null)
+{
+    <DxButton Text="Create block" RenderStyle="ButtonRenderStyle.Secondary" SizeMode="SizeMode.Small"
+              Enabled="@(!Disabled)" Click="Create" />
+}
+
+@code {
+    [Parameter] public ImportBlockRow? Row { get; set; }
+    [Parameter] public IEnumerable<ImportBlockRow> Rows { get; set; } = [];
+    [Parameter] public IEnumerable<CropType> Crops { get; set; } = [];
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private static readonly string[] _types = ["Banana", "Multi-crop"];
+    private string _type = string.Empty;
+    private int _crop;
+    private string Type
+    {
+        get => (Row?.NewType ?? _type) switch { "banana" => "Banana", "mcs" => "Multi-crop", _ => string.Empty };
+        set
+        {
+            var type = value == "Banana" ? "banana" : "mcs";
+            if (Row is null) _type = type;
+            else Row.NewType = type;
+        }
+    }
+    private int Crop
+    {
+        get => Row?.NewBlock?.CropTypeId ?? _crop;
+        set
+        {
+            if (Row?.NewBlock is { } draft) draft.CropTypeId = value;
+            else _crop = value;
+        }
+    }
+
+    private RenderFragment Settings => @<div class="block-settings">
+        <div>
+            <label>Block type</label>
+            <DxComboBox Data="@_types" @bind-Value="Type" @bind-Value:after="Notify" NullText="Select a type" Enabled="@(!Disabled)" />
+        </div>
+        @if (Type == "Multi-crop")
+        {
+            <div>
+                <label>Crop</label>
+                <DxComboBox Data="@Crops" @bind-Value="Crop" @bind-Value:after="Notify" NullText="Select a crop"
+                            TextFieldName="@nameof(CropType.CropTypeName)" ValueFieldName="@nameof(CropType.CropTypeId)"
+                            SearchMode="ListSearchMode.AutoSearch" Enabled="@(!Disabled)" />
+            </div>
+        }
+    </div>;
+
+    private Task Notify() => Changed.InvokeAsync();
+    private Task Apply() { ImportBlockRow.ProposeMissing(Rows, _type, _crop); return Notify(); }
+    private Task Create() { Row!.Propose("", 0); return Notify(); }
+    private Task Cancel() { Row!.NewBlock = null; return Notify(); }
+}

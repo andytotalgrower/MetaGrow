@@ -237,7 +237,17 @@
                                 </CellDisplayTemplate>
                             </DxGridDataColumn>
                             <DxGridDataColumn FieldName="@nameof(SampleSurveyItem.LabName)" Caption="Laboratory" MinWidth="130" />
-                            <DxGridDataColumn FieldName="@nameof(SampleSurveyItem.LabStatusName)" Caption="Lab status" MinWidth="130" />
+                            @* Keep the stored status visible alongside read-only checks for partial and legacy imports. *@
+                            <DxGridDataColumn FieldName="@nameof(SampleSurveyItem.LabStatusName)" Caption="Lab status" MinWidth="130">
+                                <CellDisplayTemplate Context="cell">
+                                    @{ var sample = (SampleSurveyItem)cell.DataItem; }
+                                    @sample.LabStatusName
+                                    @if (_editor.LabStatusReview.TryGetValue(sample.ItemId, out var finding))
+                                    {
+                                        <div class="small text-wrap text-warning-emphasis">@finding</div>
+                                    }
+                                </CellDisplayTemplate>
+                            </DxGridDataColumn>
                             <DxGridDataColumn FieldName="@nameof(SampleSurveyItem.BarcodeId)" Caption="Barcode" Width="95px">
                                 <CellDisplayTemplate Context="cell">
                                     @{ var item = (SampleSurveyItem)cell.DataItem; }

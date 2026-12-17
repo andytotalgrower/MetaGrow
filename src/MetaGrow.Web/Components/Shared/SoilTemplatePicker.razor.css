@@ -2,3 +2,7 @@
 .soil-template-picker h3 { font-size: 1.1rem; }
 .soil-template-picker p, .soil-template-picker small { color: var(--bs-secondary-color); }
 .soil-template-picker small { display: block; margin: .75rem 0; }
+
+/* Match the destination form without the standalone report settings card. */
+.compact-template { display: grid; min-width: 0; gap: .35rem; align-content: start; }
+.compact-template label { font-size: .85rem; font-weight: 700; }

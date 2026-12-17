@@ -1,0 +1,8 @@
+/* Keep both selectors usable when the reconciliation grid stacks on narrow screens. */
+.bulk-blocks, .block-settings { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+.bulk-blocks { padding: 1rem; margin-bottom: 1rem; background: var(--dxds-color-surface-subtle, #f3f7fb); border-radius: .5rem; }
+.bulk-blocks strong { align-self: center; }
+.block-settings > div { flex: 1 1 10rem; min-width: 0; }
+.block-settings { flex: 1 1 22rem; }
+.block-draft { display: grid; gap: .5rem; }
+label { display: block; margin-bottom: .25rem; font-weight: 600; }
